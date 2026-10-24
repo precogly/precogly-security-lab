@@ -21,6 +21,10 @@ LIFETIME = timedelta(days=90)
 
 LOGIN = "Run: lab auth login"
 
+# The one user whose password lab can read: the SecObserve box creates it and
+# keeps its password in Secrets Manager.
+ADMIN = "admin"
+
 
 class AuthError(ValueError):
     """No usable token, and what to do about it."""

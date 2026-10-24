@@ -190,8 +190,9 @@ lab run zap-baseline --dry-run    # reads real values, changes nothing
 ## 6. Scan and export from your laptop
 
 `lab findings` reads SecObserve with your own token, which `lab auth login` mints
-from your SecObserve password and keeps in the system keyring for 90 days. Install
-`lab` on your laptop the same way, then:
+from your SecObserve password and keeps in the system keyring for 90 days. For
+`admin`, it reads the password from Secrets Manager with your AWS credentials, and
+asks only if it cannot. Install `lab` on your laptop the same way, then:
 
 ```sh
 lab auth login -u admin           # checks the tailnet and SecObserve first
@@ -220,9 +221,12 @@ the display; attach again to pick it up. One run goes at a time, and a second
 | | |
 |---|---|
 | Precogly | `lab open precogly`, or `https://pentest.<tailnet>.ts.net`, as `admin@precogly.dev` / `admin123` (or `analyst@`, `contoso@`) |
-| SecObserve | `lab open secobserve`, or `https://secobserve.<tailnet>.ts.net`, as `admin`, password below. Filter by **Scanner** or by **Service** (one per job) |
+| SecObserve | `lab open secobserve`, or `https://secobserve.<tailnet>.ts.net`, as `admin`; `lab open` copies the password to the clipboard. Filter by **Scanner** or by **Service** (one per job) |
 | Scanner box | `ssh ubuntu@scanner` |
 | Any box | `aws ssm start-session --target <instance id>` (`terraform output` lists them) |
+
+Without AWS credentials, `lab` cannot read the admin password. Ask someone who has
+them to run:
 
 ```sh
 aws secretsmanager get-secret-value --secret-id precogly-seclab/secobserve-admin \

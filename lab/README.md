@@ -13,7 +13,8 @@ lab run --all --remote -o F  from a laptop: run on the scanner box, follow, expo
 lab run --remote --attach   follow the scanner box's run in progress
 lab run --remote --stop     stop it, clean up, and report anything left behind
 lab open [precogly|secobserve] [-n]
-                            open a box in the browser (-n prints the URL); none lists them
+                            open a box in the browser (-n prints the URL); none lists them.
+                            SecObserve's admin password goes to the clipboard
 lab auth login|status|logout
                             mint, show, or revoke this machine's SecObserve token
 lab findings [-o FILE]      export active findings as JSON; --job, --status

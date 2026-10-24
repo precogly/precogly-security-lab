@@ -8,9 +8,11 @@ from datetime import date
 import pytest
 
 from lab import auth
+from lab import main as main_module
 from lab.auth import AuthError, Credential
 from lab.command import HttpError
 from lab.command.fake import FakeRunner
+from lab.main import main
 
 URL = "https://secobserve.tail1234.ts.net"
 TODAY = date(2026, 10, 18)
@@ -98,3 +100,38 @@ def test_only_a_401_means_the_token_was_rejected() -> None:
     assert auth.rejected(HttpError(request, 401, "")) is not None
     # A good token lacking a permission.
     assert auth.rejected(HttpError(request, 403, "")) is None
+
+
+def cli_box(monkeypatch: pytest.MonkeyPatch) -> FakeRunner:
+    """A tailnet and SecObserve for `lab auth`, with a keyring in memory."""
+    box = FakeRunner()
+    box.on("tailscale", "status", stdout='{"MagicDNSSuffix": "tail1234.ts.net"}')
+    box.respond("POST", CREATE, body=json.dumps({"token": "so-minted"}), status=201)
+    monkeypatch.setattr(main_module, "LiveRunner", lambda: box)
+    monkeypatch.setattr(main_module, "keyring", MemoryStore())
+    return box
+
+
+def test_login_as_admin_reads_the_password_from_aws(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    box = cli_box(monkeypatch)
+    box.on("aws", "secretsmanager", stdout="from-secrets-manager\n")
+
+    # pytest has no terminal, so a prompt would fail the login.
+    assert main(["auth", "login", "-u", "admin"]) == 0
+    create = box.requests[-1]
+    assert create.json is not None
+    assert create.json["password"] == "from-secrets-manager"
+
+
+def test_login_as_admin_without_aws_falls_back_and_names_the_secret(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    box = cli_box(monkeypatch)
+    box.on("aws", "secretsmanager", returncode=255)
+
+    assert main(["auth", "login", "-u", "admin"]) == 1
+    err = capsys.readouterr().err
+    assert "precogly-seclab/secobserve-admin" in err
+    assert "no terminal to ask for the password" in err

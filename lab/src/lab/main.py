@@ -29,6 +29,8 @@ from lab.command import (
     DryRunRunner,
     HttpError,
     LiveRunner,
+    aws,
+    clipboard,
     secobserve,
     tailscale,
 )
@@ -37,7 +39,15 @@ from lab.findings import FindingsError, StatusChoice
 from lab.job import Job, JobError, load_jobs
 from lab.progress import Display
 from lab.remote import RemoteError
-from lab.run import ROOT, SECOBSERVE_HOST, Status, Stopped, execute, stop_on_sigterm
+from lab.run import (
+    REGION,
+    ROOT,
+    SECOBSERVE_HOST,
+    Status,
+    Stopped,
+    execute,
+    stop_on_sigterm,
+)
 from lab.target import TargetError, load_target
 
 # The only target until a second exists, so `lab run` takes no --target.
@@ -109,7 +119,8 @@ def open_box(
     ] = False,
 ) -> None:
     """Open Precogly or SecObserve in the browser, or print its URL."""
-    urls = _box_urls(LiveRunner())
+    runner = LiveRunner()
+    urls = _box_urls(runner)
     if box is None:
         for name, url in urls.items():
             print(f"{name:<12} {url}")
@@ -117,9 +128,17 @@ def open_box(
     url = urls["pentest" if box is Box.PRECOGLY else box.value]
     if no_browser:
         print(url)
-    elif not webbrowser.open(url):
+        return
+    if not webbrowser.open(url):
         print(f"lab: no browser to open; the URL is {url}", file=sys.stderr)
         raise typer.Exit(1)
+    if box is Box.SECOBSERVE and (password := _admin_password(runner)):
+        # Only macOS is sure to have a clipboard command; elsewhere, print.
+        if sys.platform == "darwin":
+            runner.run(clipboard.copy(password))
+            print(f"✓ Copied {auth.ADMIN}'s password to the clipboard")
+        else:
+            print(f"{auth.ADMIN}'s password: {password}")
 
 
 @app.command()
@@ -366,6 +385,18 @@ def _secobserve_url(runner: CommandRunner) -> str:
     return f"https://{SECOBSERVE_HOST}.{tailscale.tailnet_suffix(runner)}"
 
 
+def _admin_password(runner: CommandRunner) -> str | None:
+    """The admin password from Secrets Manager, or None, saying why, without AWS."""
+    try:
+        password = aws.secobserve_admin_password(runner, REGION)
+    except CommandError:
+        password = ""
+    if not password:
+        print(f"lab: could not read {aws.SECOBSERVE_ADMIN} from AWS", file=sys.stderr)
+        return None
+    return password
+
+
 def _password(from_stdin: bool) -> str:
     if from_stdin:
         password = sys.stdin.readline().rstrip("\n")
@@ -401,7 +432,11 @@ def auth_login(
         if not sys.stdin.isatty():
             raise AuthError("no terminal to ask for the username: pass --username")
         username = typer.prompt("SecObserve username")
-    password = _password(password_stdin)
+    password = None
+    if username == auth.ADMIN and not password_stdin:
+        password = _admin_password(runner)
+    if password is None:
+        password = _password(password_stdin)
     try:
         credential = auth.login(
             runner, keyring, url, username, password, datetime.now(UTC).date()
@@ -441,9 +476,15 @@ def auth_logout(password_stdin: PasswordStdin = False) -> None:
     """Revoke this machine's token in SecObserve, then forget it."""
     runner = LiveRunner()
     url = _secobserve_url(runner)
-    if auth.stored(keyring, url) is None:
+    stored = auth.stored(keyring, url)
+    if stored is None:
         raise AuthError(f"not logged in to {url}")
-    credential = auth.logout(runner, keyring, url, _password(password_stdin))
+    password = None
+    if stored.user == auth.ADMIN and not password_stdin:
+        password = _admin_password(runner)
+    if password is None:
+        password = _password(password_stdin)
+    credential = auth.logout(runner, keyring, url, password)
     print(
         f"✓ Logged out of {url}; {credential.user}'s token for this machine is revoked"
     )
