@@ -925,7 +925,7 @@ lab auth logout    revoke the token in SecObserve, then forget it
   that SecObserve answers, so a network problem is reported as one rather than as a
   failed login. Then it prompts for the SecObserve username and the password, without
   echo, or reads the password from stdin with `--password-stdin`, as `docker login`
-  does. It ends `✓ Logged in to secobserve.<tailnet> as <user>; token expires <date>`.
+  does. For `admin` it reads the password from Secrets Manager first (D16). It ends `✓ Logged in to secobserve.<tailnet> as <user>; token expires <date>`.
 - **The token is minted from the password**, with SecObserve's
   `/api/authentication/create_user_api_token/`, the endpoint its own settings page
   calls. It is named `lab-<hostname>`; names are unique per user, so logging in again
@@ -959,7 +959,7 @@ lab auth logout    revoke the token in SecObserve, then forget it
 **Opening the boxes: `lab open`.** The URLs are derived, not remembered: the target
 file gives Precogly's, `secobserve` gives SecObserve's, and the local tailscale gives
 the tailnet, so `lab open` needs neither AWS nor Terraform, as `terraform output`
-would. It follows `heroku open`, `fly open` and `gh browse`, whose `-n` prints the
+would. With AWS access, opening SecObserve also hands over the admin password (D16). It follows `heroku open`, `fly open` and `gh browse`, whose `-n` prints the
 URL instead.
 
 ```text
@@ -1217,6 +1217,53 @@ analysis per job per commit with its `results_count`. So the lifecycle works.
   repository paths before sending a report anywhere; and two runs of one tool need
   distinct categories, or the second replaces the first's alerts.
 
+### D16 — The SecObserve admin password: lab reads it, so nobody keeps it
+
+**Chosen** (2026-10-24): `lab auth login` and `logout` read the admin password from
+Secrets Manager when the user is `admin`, and `lab open secobserve` copies it to the
+clipboard. A person never handles the secret's name.
+
+The password is random, written once by the SecObserve box to
+`precogly-seclab/secobserve-admin`, and needed in two places: logging in to the UI,
+and `lab auth login` every 90 days. Before this decision, both meant
+`aws secretsmanager get-secret-value --secret-id precogly-seclab/secobserve-admin
+--query SecretString --output text`, which nobody remembers.
+
+Of the lab's credentials it is the only one a person types that lives in AWS. The
+Precogly demo logins are fixed and documented. The upload token, the Tailscale auth
+keys, the database passwords and the Django keys are read by machines, and nothing
+prints them.
+
+```text
+lab auth login -u admin     read the secret; prompt only if that fails
+lab auth logout             the same, when the stored user is admin
+lab open secobserve         open the browser; on macOS, copy the password with pbcopy,
+                            elsewhere print it to stdout
+lab open secobserve -n      print the URL only; never reads the secret
+```
+
+- **AWS is optional, not required.** D14 has `lab open` and `lab auth` needing no AWS
+  access, so a machine on the tailnet without AWS credentials can still use them. When
+  the read fails, `login` falls back to the prompt, `open` opens the page anyway,
+  and both say on stderr which secret they could not read. Rejected: failing outright.
+  The password still works when typed, so failing would make AWS a new requirement.
+- **Only for `admin`.** No other user's password is in Secrets Manager, so for any
+  other user `login` prompts as before. That makes `login` behave differently for
+  `admin`. The alternative is a person fetching the password by hand, and avoiding
+  that is the reason for this decision.
+- **Copied, not printed, on macOS.** A printed password stays in scrollback, tmux
+  history and screen shares. Copying puts it where it is used, in the login form.
+  Other platforms have no clipboard command lab can count on (`wl-copy` and `xclip`
+  are optional, and SSH has no clipboard), so there it prints.
+- **The clipboard is not cleared.** Clearing it after a timeout needs a process that
+  outlives `lab`. A clipboard manager's history keeps the password anyway, much as
+  scrollback would.
+- **Rejected: `lab secret NAME`**, a general command to print any lab secret. Only one
+  secret needs showing, and a general command would also print the ones nobody should
+  read. It would also be one more name to remember.
+- **Rejected: a Terraform output or a shell alias** holding the command. An output only
+  works from the repository, and an alias only on the machine where someone set it up.
+
 ## The AI layer
 
 Two additions and one stage, all additive to the spine — no rearchitecting. The order
@@ -1370,6 +1417,11 @@ they did not — the same discipline the AppSec plan holds itself to.
   sandbox is designed first, the agent chosen second.
 
 ## Log
+
+- **2026-10-24** — D16 added. Logging in to SecObserve meant remembering a
+  Secrets Manager ID. Of the lab's credentials, the admin password turned out to be
+  the only one a person needs, so lab reads that one secret instead of offering a
+  general way to print secrets.
 
 - **2026-10-18 (Schemathesis implementation review)** — The D13 per-job Compose
   stack, Schemathesis run, SARIF conversion and SecObserve upload ran end to end
