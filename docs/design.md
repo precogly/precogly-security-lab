@@ -44,7 +44,9 @@ walk into:
 - **Do not reinvent the findings store.** A findings database, cross-tool dedup, and
   a triage UI are solved upstream. Building any of them is CRUD that teaches neither
   AWS nor AppSec. The moment a findings table or a dedup function is being written,
-  stop — that is SecObserve's job, and it is better at it.
+  stop — that is SecObserve's job, and it is better at it. *Reversed 2026-12-05 by
+  D18*: SecObserve has nowhere to keep detection results, and the finding lifecycle
+  is vulnerability-management work the lab now sets out to do and explain.
 - **Do not let the AI layer become the project.** Autonomous LLM pentest agents are
   the least mature thing on this board. They are a hardened job type the platform can
   run, not its purpose. Debugging prompt loops is not learning AWS.
@@ -252,6 +254,8 @@ Terraform→DFD component-resolution work
 only corpus is docker-compose, 0% of which resolves. Two efforts feed each other.
 
 ### D4 — Aggregation: the findings store, no custom store
+
+Superseded 2026-12-05 by D18, which builds a custom store beside SecObserve.
 
 Settled above and restated as a decision because it is the one most likely to erode.
 SecObserve is the findings sink (D14; DefectDojo until 2026-10-17). The collector imports; it does not aggregate. No
@@ -461,6 +465,9 @@ each departure is listed in the instance module.
 
 ### D10 — Access: Tailscale on each box, the tailnet policy as the gate
 
+Superseded 2026-12-05 by D17: Cloudflare Access for people, SSM for shells, the VPC
+for scanners. What is built stays as described here until D17 is built.
+
 **Chosen:** every box a person or a scanner has to reach runs `tailscaled` and joins
 the tailnet under a tag: the instance as `tag:precogly`, the scanner box as
 `tag:scanner` (D12). The tailnet policy is the whole access control. It replaces the
@@ -531,6 +538,9 @@ key never enters Terraform state or user data.
 
 ### D11 — Certificates: Tailscale's `ts.net` certificates, served by the guide's Caddy
 
+Superseded 2026-12-05 by D17 for the names people use. D17 leaves the certificate
+scanners see undecided, but the rejections below still limit the options.
+
 **Chosen:** MagicDNS and HTTPS certificates are turned on for the tailnet. The
 instance's Caddyfile site address is `<name>.<tailnet>.ts.net`. Caddy recognises the
 suffix and gets the certificate from the local `tailscaled` instead of running ACME
@@ -570,6 +580,9 @@ through the socket at `/var/run/tailscale/tailscaled.sock` (`internal/paths` in
   already bounds by policy.
 
 ### D12 — Where scanners and agents run: a scanner box on the tailnet
+
+Amended 2026-12-05 by D17: the box stays, but the shell goes over SSM, only the
+operator gets one, and scanners reach the instance over the VPC.
 
 **Chosen:** a second EC2 in the same public subnet, tagged `tag:scanner`, with no
 inbound rules. Scanners, the cross-tenant harness and AI pentest agents run there and
@@ -1264,6 +1277,138 @@ lab open secobserve -n      print the URL only; never reads the secret
 - **Rejected: a Terraform output or a shell alias** holding the command. An output only
   works from the repository, and an alias only on the machine where someone set it up.
 
+### D17 — Access: Cloudflare Access for people, SSM for shells, the VPC for scanners
+
+**Chosen** (2026-12-05), not built yet. Supersedes D10, and D11 for the names people
+use. Tailscale leaves the lab.
+
+D10 answered "how does a person reach a box" without first asking what each person
+does there. Asked now:
+
+| Who | Needs | Path |
+|---|---|---|
+| Guests (Vikram, Nariman) | Read findings and detection results, start a run, use the target's UI | Browser, GitHub login, Cloudflare Access |
+| The operator | A shell on any box, from a terminal | `ssh <box>` over SSM Session Manager |
+| Scanners | The instance's Caddy on 443 | The VPC, allowed by a security group |
+
+Nobody but the operator needs a shell. Runs start from the findings app (D18).
+
+```text
+  guests ── browser, GitHub login ──► Cloudflare Access
+                                        │ tunnel: outbound from the lab, no inbound port
+                                        ▼
+                                 cloudflared on the findings box
+                                   ├──► findings app            findings.<domain>
+                                   └──► instance's Caddy :443   precogly.<domain>
+  operator ── ssh <box> ── SSM Session Manager ──► any box, no inbound port
+  scanner box ── VPC private address, security group ──► instance's Caddy :443
+```
+
+- **Why:** adding a person is adding their GitHub login to an Access policy. They
+  install nothing, join no network, and type a short name on the lab's own domain
+  instead of `<name>.<tailnet>.ts.net`.
+- **Why D10's case against Cloudflare no longer holds**, objection by objection:
+  - *Edge certificates cover first-level names only.* The names are first-level
+    (`precogly.<domain>`), which short names call for anyway.
+  - *Proxied names clash with challenge CNAMEs.* An origin behind a tunnel needs no
+    public certificate for the proxied names, so nothing runs a challenge for them.
+  - *A zone-wide API token.* The domain is the lab's alone, so the token reaches
+    nothing else.
+  - *Scanners kept off the tunnel.* By design: they reach Caddy over the VPC, so
+    Architecture's rule that nothing sits between a scanner and Caddy still holds.
+  - *The tunnel and the Access application are work.* Still true. Both go in
+    Terraform through the Cloudflare provider.
+- **Why SSM for shells:** D10 rejected it because every person would need a CLI
+  session and an IAM identity. Only the operator needs a shell now. With
+  `aws ssm start-session` as an SSH `ProxyCommand`, `ssh scanner` works from a
+  terminal, and every box already has SSM (Phase A, step 2).
+- **Why cloudflared runs on the findings box:** a compromised instance then holds no
+  tunnel credential. D10 bounded a stolen node key by policy; this keeps the
+  credential off the target instead.
+- **Rejected: Tailscale for guests.** The client and the tailnet membership are what
+  this decision removes, and `ts.net` names are long.
+- **Rejected: Tailscale for the operator's shell only.** It works, but keeps
+  `tailscaled` and a node key on every box for one person's terminal. SSM does the
+  same through IAM the lab already uses.
+- **Rejected: Pomerium, self-hosted.** People would see the lab's own TLS, and GitHub
+  login is built in. It costs a public port on the internet and a proxy to run.
+  Revisit if what people see over TLS has to be what the guide serves.
+- **Rejected: an ALB with OIDC authentication.** AWS-native, but GitHub is not an OIDC
+  provider, so it needs a broker such as Cognito, and the ALB is ~$16/mo or more.
+- **Rejected: Pangolin and Teleport.** Pangolin was described as beta in 2025.
+  Teleport does the most and is the most to run, and one review says its Community
+  Edition was withdrawn, which its docs did not confirm (read 2026-12-05).
+- **Not needed: browser-rendered SSH.** The operator uses a terminal.
+
+**What it costs.**
+
+- People see Cloudflare's TLS and any headers its edge adds; scanners see Caddy's.
+  Findings come from the scanners, so they still measure what the guide serves. A
+  guest's report about TLS or headers has to be checked against the direct path.
+  Caching is off for these names.
+- Cloudflare sees people's lab traffic in plaintext, the seed logins included.
+- The names resolve publicly, to Cloudflare's edge. Access decides who gets past the
+  login page, not who can learn that a name exists. Names carry nothing sensitive.
+- A domain to buy and renew, registered at Cloudflare.
+- The instance answers to two names, one for people and one for scanners:
+  `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` and Caddy's site addresses list both.
+- SSM uses the operator's AWS identity, so the root access keys in use today have to
+  move to IAM Identity Center first.
+- The findings app verifies the JWT Access signs (`Cf-Access-Jwt-Assertion`) on every
+  request, rather than trusting that the header is present. Otherwise anything that
+  reaches the app by another path can claim any identity.
+- In return, Phase A teaches security groups again: scanner box to instance on 443 is
+  a rule that now does work.
+
+**Open, decided before building.**
+
+1. **The certificate scanners see.** The private name needs a certificate scanners
+   accept, and D11 rejected both obvious answers. The options:
+   - Scanners skip verification. They still measure Caddy's protocols, ciphers and
+     headers; only the chain is untested.
+   - Caddy's `tls internal`, with its root installed on the scanner box and in every
+     scanner image. D11's cost, smaller now that no person trusts it.
+   - DNS-01 through Cloudflare. Publicly trusted, but a custom Caddy build and a DNS
+     token on the instance, which is the box most likely to be compromised.
+2. **The domain's name.**
+
+### D18 — Findings: a custom store, run beside SecObserve until it matches
+
+**Chosen** (2026-12-05), not built yet. Reverses the first anti-goal and supersedes D4.
+D14's job contract and `lab` stay; the record they upload to changes.
+
+- **Why the anti-goal is reversed:**
+  - Detection results are not findings. Each attack case against each detection rule,
+    per run, is a hit, a miss or a false positive, and SecObserve has nowhere to keep
+    that. A store is needed for them whatever happens to SecObserve.
+  - What guests need (D17) is one app: results to read, a way to start runs, and the
+    same login as the target.
+  - The anti-goal said a findings store teaches neither AWS nor AppSec. Goal 2 now
+    weighs that differently. Dedup, suppression with a recorded reason, and the
+    new/updated/resolved lifecycle are vulnerability-management work. The lab is
+    where that work gets done and explained.
+- **The order:**
+  1. The evaluation store and a coverage report: attack cases against rules, with
+     hits, misses and false positives. A static report first; an app once filtering
+     is needed.
+  2. Starting a run from the app. The mechanism is open.
+  3. Scanner findings uploaded to both stores. SecObserve is retired when the custom
+     store reproduces its counts on the same runs, including D14's two checks: a
+     second upload gives 0 new, all updated, 0 resolved, and the backend image's
+     Trivy scan as CycloneDX keeps 786 findings.
+- **Reference: SecObserve's matching logic.** It is BSD-licensed (`LICENSE.txt`, read
+  2026-12-05), so code can be borrowed with its copyright notice kept. A rule borrowed
+  is a rule that can be explained, or it is not borrowed.
+
+**What it costs.**
+
+- The anti-goal predicted exactly this drift: CRUD that grows. The guard: nothing
+  SecObserve already does is built before step 3, and step 3 ends only when the counts
+  match.
+- Two stores for a while. SecObserve's backups, its untested restore and its missing
+  restart policy stay until it is retired.
+- Every parser and every matching rule is the lab's to maintain.
+
 ## The AI layer
 
 Two additions and one stage, all additive to the spine — no rearchitecting. The order
@@ -1398,6 +1543,14 @@ they did not — the same discipline the AppSec plan holds itself to.
 
 ## Open questions
 
+- **Does the AI work wait for Phase A's milestone?** Build phases says no second job
+  type is added until the first finds a real defect end to end, but as of 2026-12-05
+  the harness has not found #226, #227 or #405. The red-team jobs, the detections
+  tested against them, and D18's store are all new work, so building them now also
+  risks the second anti-goal: the AI layer must not become the project. Settle
+  whether they wait before lab work starts.
+- **How does the findings app start a run on the scanner box?** SSM Run Command, a
+  queue the box polls, or another mechanism. Pick one when D18's step 2 is designed.
 - **How does a Fargate scan job get a tailnet key?** A reusable key in Secrets Manager
   works, but a job runs untrusted code, and a leaked reusable key lets anyone add
   `tag:scanner` nodes until it expires. Minting an ephemeral key per job from a
@@ -1417,6 +1570,18 @@ they did not — the same discipline the AppSec plan holds itself to.
   sandbox is designed first, the agent chosen second.
 
 ## Log
+
+- **2026-12-05** — D17 and D18 added. The plan was LLM red-team jobs, detections
+  tested against their runs, and a report of which attacks each detection catches.
+  SecObserve has no place for that report's data, a grid of attack cases against
+  rules. Guests also needed a client and a tailnet seat to see it. D10 never asked
+  what each person does in the lab. Asked now, the answer is that guests need only a
+  browser and the operator needs a shell. Tailscale goes. D17 answers D10's
+  objections to Cloudflare one by one. D18 reverses the first anti-goal: the lab now
+  builds its own store, starting with detection results and taking over scanner
+  findings once its counts match SecObserve's. The intro, Architecture and Phase A
+  still describe Tailscale, because that is what is built; they change when D17 is
+  implemented.
 
 - **2026-10-24** — D16 added. Logging in to SecObserve meant remembering a
   Secrets Manager ID. Of the lab's credentials, the admin password turned out to be
