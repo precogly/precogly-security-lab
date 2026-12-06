@@ -8,7 +8,7 @@ function finding(over: Partial<RunFinding>): RunFinding {
     vulnerability: "CVE-1", purl: "pkg:pypi/x@1", package: "x", version: "1",
     severity: "low", severitySource: null, status: "affected", fixedVersion: null,
     title: null, description: null, cvssScore: null, cvssVector: null, cvssSource: null,
-    cwe: [], published: null, primaryUrl: null, refs: [], isNew: null,
+    cwe: [], published: null, primaryUrl: null, refs: [], origin: null, isNew: null,
     firstSeen: "2026-12-01T00:00:00.000Z", ...over,
   };
 }
@@ -18,9 +18,17 @@ const tar = finding({ package: "tar", purl: "pkg:deb/debian/tar@1.35", severity:
 const old = finding({ package: "perl", purl: "pkg:deb/debian/perl@5", severity: "high", status: null });
 const all = [pip, tar, old];
 
-test("scope splits the base image's OS packages from the application's", () => {
-  assert.deepEqual(applyFilters(all, { ...NO_FILTERS, scope: "app" }), [pip]);
+test("rows stored without an origin are split by package type", () => {
+  assert.deepEqual(applyFilters(all, { ...NO_FILTERS, scope: "dependency" }), [pip]);
   assert.deepEqual(applyFilters(all, { ...NO_FILTERS, scope: "base" }), [tar, old]);
+});
+
+test("a stored origin outranks the package type", () => {
+  // An OS package Precogly's Dockerfile installed: the package type alone
+  // would call it the base image's.
+  const gcc = finding({ package: "gcc", purl: "pkg:deb/debian/gcc@14", origin: "dockerfile" });
+  assert.deepEqual(applyFilters([...all, gcc], { ...NO_FILTERS, scope: "dockerfile" }), [gcc]);
+  assert.deepEqual(applyFilters([...all, gcc], { ...NO_FILTERS, scope: "base" }), [tar, old]);
 });
 
 test("a row with no stored status counts as no fix", () => {

@@ -4,7 +4,7 @@ A private copy of [Precogly](https://github.com/precogly/precogly) on AWS that i
 core team attacks on purpose. Scanners run against it from a box beside it, and
 every finding lands in a store the team reads in a browser.
 
-![The findings app on a trivy-backend run: 899 findings, 48 high, one new since the run before](docs/images/findings-app.png)
+![The findings app on a trivy-backend run: 899 findings, 702 of them from packages Precogly's Dockerfile installs](docs/images/findings-app.png)
 
 Precogly is deployed the way its own AWS guide deploys it, so what a scanner finds
 is what a user's install would have. Nothing in AWS accepts a connection from the
@@ -97,7 +97,7 @@ The findings app lists runs on the left, newest first. For a run it shows:
 | severity tiles | counts per severity; click one to filter |
 | fix available | findings whose package has a fixed version |
 | new and gone | findings missing from the job's previous run, and the previous run's findings missing from this one |
-| Application, Base image | language packages against OS packages (`deb`, `apk`, `rpm`) |
+| Base image, Dockerfile, Dependencies | which image layer added the package: the base image's, an OS package from Precogly's Dockerfile, or a language package from its lockfile |
 | table | sortable; search covers package, CVE and title; CSV exports what is filtered |
 | a row | the advisory, CVSS with its vector and source, CWE, and references |
 

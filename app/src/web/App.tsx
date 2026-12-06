@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, Search } from "lucide-react";
-import { isBaseImage, type Finding, type RunFindings, type Scan, type Severity } from "../shared/types.ts";
+import { originOf, type Finding, type Origin, type RunFindings, type Scan, type Severity } from "../shared/types.ts";
 import { DetailDrawer } from "@/components/DetailDrawer";
 import { FindingsTable } from "@/components/FindingsTable";
 import { RunList } from "@/components/RunList";
@@ -82,7 +82,10 @@ export function App() {
 
   const all = useMemo(() => run?.findings ?? [], [run]);
   const scopeCounts = useMemo(
-    () => ({ all: all.length, app: all.filter((f) => !isBaseImage(f.purl)).length, base: all.filter((f) => isBaseImage(f.purl)).length }),
+    () => {
+      const count = (origin: Origin) => all.filter((f) => originOf(f) === origin).length;
+      return { all: all.length, base: count("base"), dockerfile: count("dockerfile"), dependency: count("dependency") };
+    },
     [all],
   );
   // The tiles count what the other filters leave, so a tile says how many rows
@@ -157,8 +160,9 @@ export function App() {
               <Tabs value={filters.scope} onValueChange={(v) => setFilters((f) => ({ ...f, scope: v as Scope }))}>
                 <TabsList>
                   <TabsTrigger value="all">All · {scopeCounts.all}</TabsTrigger>
-                  <TabsTrigger value="app">Application · {scopeCounts.app}</TabsTrigger>
                   <TabsTrigger value="base">Base image · {scopeCounts.base}</TabsTrigger>
+                  <TabsTrigger value="dockerfile">Dockerfile · {scopeCounts.dockerfile}</TabsTrigger>
+                  <TabsTrigger value="dependency">Dependencies · {scopeCounts.dependency}</TabsTrigger>
                 </TabsList>
               </Tabs>
               <div className="relative ml-auto w-72">

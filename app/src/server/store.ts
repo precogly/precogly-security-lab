@@ -48,7 +48,7 @@ const FINDING = `
   f.fixed_version AS "fixedVersion", f.title, f.description,
   f.cvss_score::float8 AS "cvssScore", f.cvss_vector AS "cvssVector",
   f.cvss_source AS "cvssSource", coalesce(f.cwe, '{}') AS cwe, f.published,
-  f.primary_url AS "primaryUrl", coalesce(f.refs, '{}') AS refs`;
+  f.primary_url AS "primaryUrl", coalesce(f.refs, '{}') AS refs, f.origin`;
 
 // A finding's identity across runs: the vulnerability and the purl without
 // its version, so an upgrade that leaves a CVE open is the same finding

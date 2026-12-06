@@ -48,6 +48,8 @@ export interface Finding {
   published: string | null;
   primaryUrl: string | null;
   refs: string[];
+  /** Null in rows stored before the store kept it; see originOf. */
+  origin: Origin | null;
 }
 
 /** A finding in a run, against the job's previous run. */
@@ -66,7 +68,18 @@ export interface RunFindings {
   gone: Finding[];
 }
 
-/** deb, apk and rpm are the image's OS packages; every other type is the app's. */
-export function isBaseImage(purl: string): boolean {
-  return /^pkg:(deb|apk|rpm)\//.test(purl);
+/**
+ * Which image layer added a vulnerable package: the base image's, or one of
+ * Precogly's Dockerfile steps, split into OS packages and language packages
+ * (docs/design.md, "The findings store", item 9).
+ */
+export type Origin = "base" | "dockerfile" | "dependency";
+
+/**
+ * Rows stored without an origin fall back to the package type, which counts
+ * every OS package as the base image's.
+ */
+export function originOf(f: Finding): Origin {
+  if (f.origin !== null) return f.origin;
+  return /^pkg:(deb|apk|rpm)\//.test(f.purl) ? "base" : "dependency";
 }
