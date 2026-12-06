@@ -9,6 +9,10 @@ const TOP = 10;
 
 export interface TopRow {
   label: string;
+  /** Shown after the label, dimmed: a CWE's or OWASP category's name. */
+  name?: string | null;
+  /** The label links here, as a CWE id links to MITRE's page. */
+  href?: string | null;
   /** One count per series, in the order `series` names them. */
   parts: number[];
 }
@@ -57,10 +61,10 @@ export function TopTen({
           {top.map((r) => (
             <li
               key={r.label}
-              className="grid grid-cols-[minmax(0,14rem)_1fr] items-center gap-3"
+              className="grid grid-cols-[minmax(0,24rem)_1fr] items-center gap-3"
               title={`${r.label}: ${series.map((s, i) => `${r.parts[i]} ${s.toLowerCase()}`).join(", ")}`}
             >
-              <span className={cn("truncate text-xs", mono && "font-mono")}>{r.label}</span>
+              <RowLabel row={r} mono={mono} />
               <span className="flex items-center gap-2">
                 <span className="flex h-3.5" style={{ width: `${(total(r) / max) * 100}%`, gap: 2 }}>
                   {r.parts.map((n, i) =>
@@ -80,5 +84,26 @@ export function TopTen({
         </ol>
       )}
     </figure>
+  );
+}
+
+function RowLabel({ row, mono }: { row: TopRow; mono: boolean }) {
+  const text = (
+    <>
+      <span className={cn(mono && "font-mono")}>{row.label}</span>
+      {row.name && <span className="ml-1.5 text-muted-foreground">{row.name}</span>}
+    </>
+  );
+  if (!row.href) return <span className="truncate text-xs">{text}</span>;
+  return (
+    <a
+      href={row.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={row.name ? `${row.label}: ${row.name}` : row.label}
+      className="truncate text-xs hover:underline [&>span:first-child]:text-primary"
+    >
+      {text}
+    </a>
   );
 }

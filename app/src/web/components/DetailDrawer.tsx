@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { ecosystem, formatDate, isWebUrl } from "@/lib/format";
 import { SeverityBadge } from "./SeverityBadge";
+import { WeaknessList } from "@/components/WeaknessList";
 
 type Row = Finding & Partial<Pick<RunFinding, "isNew" | "firstSeen">>;
 
@@ -122,13 +123,7 @@ function FindingBody({ finding: f }: { finding: Row }) {
 
       {f.cwe.length > 0 && (
         <Section label="Weakness">
-          <div className="flex flex-wrap gap-2 font-mono text-xs">
-            {f.cwe.map((c) => (
-              <Link key={c} href={`https://cwe.mitre.org/data/definitions/${c.replace(/^CWE-/, "")}.html`}>
-                {c}
-              </Link>
-            ))}
-          </div>
+          <WeaknessList ids={f.cwe} />
         </Section>
       )}
 

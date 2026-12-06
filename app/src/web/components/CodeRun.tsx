@@ -23,6 +23,7 @@ import {
   type CodeSort,
 } from "@/lib/code";
 import { countBySeverity } from "@/lib/findings";
+import { useCweNames, weakness } from "@/lib/weakness";
 
 interface Loaded {
   findings: (RunCodeFinding & { tool: string })[];
@@ -46,6 +47,7 @@ export function CodeRun({
   const [sort, setSort] = useState<CodeSort>({ key: "severity", descending: false });
   const [showGone, setShowGone] = useState(false);
   const [rank, setRank] = useState<"cwe" | "owasp">("cwe");
+  const cweNames = useCweNames();
   const several = scans.length > 1;
 
   useEffect(() => {
@@ -87,8 +89,11 @@ export function CodeRun({
   const topWeaknesses = useMemo(() => {
     const by = new Map<string, number>();
     for (const f of all) for (const w of rank === "cwe" ? f.cwe : f.owasp) by.set(w, (by.get(w) ?? 0) + 1);
-    return [...by].map(([w, n]) => ({ label: w, parts: [n] }));
-  }, [all, rank]);
+    return [...by].map(([id, n]) => {
+      const w = weakness(id, cweNames);
+      return { label: id, name: w.name, href: w.href, parts: [n] };
+    });
+  }, [all, rank, cweNames]);
 
   const toggleSeverity = (s: Severity) =>
     setFilters((f) => {
