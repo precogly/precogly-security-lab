@@ -31,7 +31,14 @@ export function verifier(
   return async (token) => {
     if (!token) return null;
     try {
-      const { payload } = await jwtVerify(token, signingKeys, { issuer, audience });
+      // Access sets `nbf` to the second it issues the token, so a box clock a
+      // second slow refused fresh logins. A minute is arbitrary; the cost is a
+      // minute's grace past `exp`, against Access's 24-hour session.
+      const { payload } = await jwtVerify(token, signingKeys, {
+        issuer,
+        audience,
+        clockTolerance: 60,
+      });
       return typeof payload.email === "string" ? payload.email : null;
     } catch (err) {
       // A bad token and an unreachable key endpoint both refuse the request;

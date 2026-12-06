@@ -16,7 +16,7 @@ const jwk = { ...(await exportJWK(ours.publicKey)), kid: "lab", alg: "RS256" };
 const verify = verifier({ team, audience }, createLocalJWKSet({ keys: [jwk] }));
 
 async function token(
-  { iss = issuer, aud = audience, exp = "1h" } = {},
+  { iss = issuer, aud = audience, exp = "1h", nbf = "0s" } = {},
   key = ours.privateKey,
 ): Promise<string> {
   return new SignJWT({ email: "guest@example.com" })
@@ -24,6 +24,7 @@ async function token(
     .setIssuer(iss)
     .setAudience(aud)
     .setIssuedAt()
+    .setNotBefore(nbf)
     .setExpirationTime(exp)
     .sign(key);
 }
@@ -44,8 +45,19 @@ test("a token from another team is refused", async () => {
   assert.equal(await verify(await token({ iss: "https://other.cloudflareaccess.com" })), null);
 });
 
+// The first deploy refused every login. Access sets nbf to the second it
+// issues the token, and the findings box's clock ran 1.7 s slow, so every
+// fresh token looked not yet valid.
+test("a token from a clock a few seconds ahead is accepted", async () => {
+  assert.equal(await verify(await token({ nbf: "5s" })), "guest@example.com");
+});
+
+test("a token not valid for minutes yet is refused", async () => {
+  assert.equal(await verify(await token({ nbf: "5m" })), null);
+});
+
 test("an expired token is refused", async () => {
-  assert.equal(await verify(await token({ exp: "-1m" })), null);
+  assert.equal(await verify(await token({ exp: "-5m" })), null);
 });
 
 test("a token signed by another key is refused", async () => {

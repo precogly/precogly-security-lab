@@ -25,6 +25,14 @@ POSTGRES_IMAGE=postgres:18.7
 
 export DEBIAN_FRONTEND=noninteractive
 
+# Ubuntu's chrony uses its own NTS pools, on TCP 4460, which the security group
+# does not allow out, so the clock never synced and the findings app refused
+# fresh Access tokens. Amazon Time Sync is link-local, so no rule is needed.
+cat > /etc/chrony/sources.d/amazon-time-sync.sources <<'CHRONY'
+server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4
+CHRONY
+chronyc reload sources
+
 # cloudflared from Cloudflare's own repository, unpinned, as Tailscale was: it
 # is the only way people reach the lab, and a stale one is worse than an
 # unannounced upgrade. The `any` suite is the one Cloudflare recommends for
