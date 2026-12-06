@@ -117,8 +117,11 @@ with no SecObserve to talk to.
 One item at a time, each its own branch:
 
 1. A second upload of the same report gives 0 new, all updated, 0 resolved. The
-   new/updated/resolved lifecycle starts here.
+   new/updated/resolved lifecycle starts here. Done 2026-12-06 by D20's comparison
+   with the previous run: `trivy-backend` twice at Precogly `27d8ae2` gave 899
+   findings, 0 new, 0 gone.
 2. `trivy-frontend`, then semgrep, schemathesis and zap, one per branch.
+   `trivy-frontend` stores its findings as of 2026-12-06.
 3. The detection loop: MCP tool-call events in OCSF from Precogly, hand-written
    indirect-injection cases, and Sigma rules scored against them.
 4. Starting a run from the app.
