@@ -46,21 +46,18 @@ every laptop. Keep any rules of your own unrelated to the lab.
 ```jsonc
 {
   "tagOwners": {
-    "tag:precogly":   ["autogroup:admin"],
-    "tag:scanner":    ["autogroup:admin"],
-    "tag:secobserve": ["autogroup:admin"],
+    "tag:precogly": ["autogroup:admin"],
+    "tag:scanner":  ["autogroup:admin"],
   },
 
   "grants": [
     // People reach Precogly.
-    {"src": ["teammate-one@example.com"], "dst": ["tag:precogly"],   "ip": ["tcp:443"]},
+    {"src": ["teammate-one@example.com"], "dst": ["tag:precogly"], "ip": ["tcp:443"]},
     // People reach the scanner box over Tailscale SSH (the ssh rule below too).
-    {"src": ["teammate-one@example.com"], "dst": ["tag:scanner"],    "ip": ["tcp:22"]},
-    // People reach SecObserve's UI.
-    {"src": ["teammate-one@example.com"], "dst": ["tag:secobserve"], "ip": ["tcp:443"]},
-    // Scanners reach Precogly, and `lab` uploads to SecObserve. Nothing else.
-    {"src": ["tag:scanner"], "dst": ["tag:precogly", "tag:secobserve"], "ip": ["tcp:443"]},
-    // tag:precogly and tag:secobserve are never a source: neither reaches anything.
+    {"src": ["teammate-one@example.com"], "dst": ["tag:scanner"],  "ip": ["tcp:22"]},
+    // Scanners reach Precogly. Nothing else.
+    {"src": ["tag:scanner"], "dst": ["tag:precogly"], "ip": ["tcp:443"]},
+    // tag:precogly is never a source: it reaches nothing.
   ],
 
   "ssh": [
@@ -83,8 +80,8 @@ terraform plan -out=lab.tfplan
 terraform apply lab.tfplan
 ```
 
-The apply creates the network, the three boxes, an empty auth-key secret per box
-and SecObserve's backup bucket. Each box boots and waits for its key.
+The apply creates the network, the two boxes and an empty auth-key secret per box.
+Each box boots and waits for its key.
 
 Check every plan for `aws_instance.*` replacements. Two things cause one with no
 change of your own:
@@ -93,9 +90,6 @@ change of your own:
   so the next apply after a push rebuilds the instance and its database.
 - **An edit to a `*-user-data.sh.tftpl` file, comments included.** The rendered
   script is the box's user data.
-
-Replacing the SecObserve box restores its newest nightly dump. Take a fresh one
-first: `sudo systemctl start secobserve-backup` on the box.
 
 ## 3. Auth keys
 
@@ -116,23 +110,22 @@ under the wrong tag.
 |---|---|---|
 | Precogly | `tag:precogly` | `precogly-seclab/precogly-authkey` |
 | Scanner | `tag:scanner` | `precogly-seclab/scanner-authkey` |
-| SecObserve | `tag:secobserve` | `precogly-seclab/secobserve-authkey` |
 
 ```sh
 aws secretsmanager put-secret-value --secret-id precogly-seclab/precogly-authkey --secret-string 'tskey-auth-...'
 ```
 
 Each box waits up to an hour for a value starting `tskey-auth-`, joins, and
-overwrites its secret with `spent`. Precogly and SecObserve then take several
-minutes more to build and start. To watch a boot:
+overwrites its secret with `spent`. Precogly then takes several minutes more to
+build and start. To watch a boot:
 
 ```sh
 aws ssm start-session --target "$(terraform -chdir=terraform output -raw precogly_instance_id)"
 sudo tail -f /var/log/cloud-init-output.log
 ```
 
-A box that finishes prints `Precogly is up at …`, `scanner box is up at …` or
-`SecObserve is up at …` as its last line.
+A box that finishes prints `Precogly is up at …` or `scanner box is up at …` as
+its last line.
 
 **Replacing a box:** remove its old node on the **Machines** page first. Otherwise
 the new one joins as `<name>-1`, and its boot stops itself rather than run under
@@ -145,7 +138,6 @@ From your machine:
 
 ```sh
 curl -sS -o /dev/null -w '%{http_code}\n' https://pentest.<tailnet>.ts.net/            # 200
-curl -sS -o /dev/null -w '%{http_code}\n' https://secobserve.<tailnet>.ts.net/          # 200
 ssh ubuntu@scanner true && echo ok                                                     # no key needed
 ```
 
@@ -156,9 +148,9 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://pentest.<tailnet>.ts.net/     
 tailscale ip -4                                                                        # note it
 ```
 
-From the instance and from SecObserve, over SSM, the scanner's port 22 must not
-answer: proof the default policy is gone. Use the scanner's address, since neither
-box resolves tailnet names; `tailscale ping` tests the path, not the policy.
+From the instance, over SSM, the scanner's port 22 must not answer: proof the
+default policy is gone. Use the scanner's address, since the instance does not
+resolve tailnet names; `tailscale ping` tests the path, not the policy.
 
 ```sh
 nc -z -w 5 <scanner tailnet IP> 22 && echo "OPEN: fix the policy" || echo closed
@@ -187,29 +179,19 @@ lab run zap-baseline --dry-run    # reads real values, changes nothing
 `lab` and `uv` are linked into `/usr/local/bin`, so one-shot commands work too:
 `ssh ubuntu@scanner lab run zap-baseline`.
 
-## 6. Scan and export from your laptop
+## 6. Scan from your laptop
 
-`lab findings` reads SecObserve with your own token, which `lab auth login` mints
-from your SecObserve password and keeps in the system keyring for 90 days. For
-`admin`, it reads the password from Secrets Manager with your AWS credentials, and
-asks only if it cannot. Install `lab` on your laptop the same way, then:
+Install `lab` on your laptop the same way, then run the jobs on the scanner box:
 
 ```sh
-lab auth login -u admin           # checks the tailnet and SecObserve first
-lab auth status
-lab findings -o findings.json     # active findings, every job
-lab findings --job semgrep --status all -o sast.json
+lab run --all --remote       # runs on the box, and follows it
+lab run --remote --attach    # follow a run in progress
+lab run --remote --stop      # stop it; the job running then leaves no report
 ```
 
-On a machine with no keyring, such as CI, set `SECOBSERVE_TOKEN` instead.
-
-To scan and export in one step, run the jobs on the scanner box from your laptop:
-
-```sh
-lab run --all --remote -o findings.json   # runs on the box, then exports
-lab run --remote --attach                 # follow a run in progress
-lab run --remote --stop                   # stop it; the job running then is not uploaded
-```
+Reports stay on the box, in `/var/lib/lab/runs/<run-id>/<job>/`, until the
+findings store exists ([`mvp.md`](mvp.md), step 2). Copy one off with
+`scp ubuntu@scanner:/var/lib/lab/runs/<run-id>/<job>/<report> .`.
 
 The run is a systemd unit on the box, so Ctrl-C or a dropped connection stops only
 the display; attach again to pick it up. One run goes at a time, and a second
@@ -221,32 +203,19 @@ the display; attach again to pick it up. One run goes at a time, and a second
 | | |
 |---|---|
 | Precogly | `lab open precogly`, or `https://pentest.<tailnet>.ts.net`, as `admin@precogly.dev` / `admin123` (or `analyst@`, `contoso@`) |
-| SecObserve | `lab open secobserve`, or `https://secobserve.<tailnet>.ts.net`, as `admin`; `lab open` copies the password to the clipboard. Filter by **Scanner** or by **Service** (one per job) |
 | Scanner box | `ssh ubuntu@scanner` |
 | Any box | `aws ssm start-session --target <instance id>` (`terraform output` lists them) |
-
-Without AWS credentials, `lab` cannot read the admin password. Ask someone who has
-them to run:
-
-```sh
-aws secretsmanager get-secret-value --secret-id precogly-seclab/secobserve-admin \
-  --query SecretString --output text
-```
 
 The boxes bill while running. Stop them when idle:
 
 ```sh
 aws ec2 stop-instances --instance-ids $(terraform -chdir=terraform output -json \
-  | jq -r '[.precogly_instance_id, .scanner_instance_id, .secobserve_instance_id] | map(.value) | join(" ")')
+  | jq -r '[.precogly_instance_id, .scanner_instance_id] | map(.value) | join(" ")')
 ```
 
-Neither Precogly nor SecObserve starts again by itself after a stop: their compose
-files have no restart policy. After starting the boxes, over
-SSM:
+Precogly does not start again by itself after a stop: its compose file has no
+restart policy. After starting the boxes, over SSM:
 
 ```sh
-# Precogly
 cd /home/ubuntu/precogly && sudo -u ubuntu docker compose -f docker-compose.workshop.yml up -d
-# SecObserve
-cd /opt/secobserve && sudo docker compose up -d
 ```

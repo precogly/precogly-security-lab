@@ -15,9 +15,15 @@ schemathesis moves to the store.
 Each step is its own branch, in this order.
 
 ```text
-  1. access (D17) ──► 2. store + upload ──► 3. findings app ──► 4. delete SecObserve
-     no dependency       trivy-backend         behind Access       needs 2 and 3
+  4. delete SecObserve ──► 1. access (D17) ──► 2. store + upload ──► 3. findings app
+     done first              no dependency       trivy-backend         behind Access
 ```
+
+Step 4 moved to the front on 2026-12-05. It was last so that SecObserve would hold
+the findings until the store could. Nothing reads the findings before step 3.
+Deleting SecObserve first also leaves one box fewer for step 1 to move off
+Tailscale. Its findings were exported before it was deleted. Until step 2, reports
+stay in the run's directory on the scanner box.
 
 ### 1. Access: Cloudflare Access, SSM shells, and Tailscale removed
 
@@ -53,9 +59,6 @@ Then:
       the tailnet lookups in `main.py` and `run.py`, and the tailnet steps in every
       user-data script.
 
-Until step 4, reach SecObserve through an SSM port-forward. Putting it behind Access
-would be work thrown away two steps later.
-
 Done when a guest reaches `precogly.<domain>` with an emailed one-time PIN and nothing
 installed, `ssh scanner` works with no inbound port open, and no box runs `tailscaled`.
 
@@ -83,14 +86,17 @@ refused.
 
 ### 4. Delete SecObserve
 
-- [ ] Export what to keep with `lab findings` first: the history of semgrep, zap,
-      schemathesis and `trivy-frontend` goes with the box.
-- [ ] CLI: `auth.py`, `findings.py`, `command/secobserve.py`, and the upload step in
-      `run.py`. Jobs not yet in the store save their reports locally.
-- [ ] `sarif.py` stays, less its SecObserve-specific parts. Semgrep and schemathesis
+- [x] Export what to keep with `lab findings` first: the history of semgrep, zap,
+      schemathesis and `trivy-frontend` goes with the box. 919 findings, plus the
+      newest nightly dump, kept outside the repository.
+- [x] CLI: `auth.py`, `findings.py`, `command/secobserve.py`, and the upload step in
+      `run.py`. Reports stay in the run's directory.
+- [x] `sarif.py` stays, less its SecObserve-specific parts. Semgrep and schemathesis
       need the same preparation when they move to the store.
-- [ ] Terraform: `secobserve.tf`, its user-data script, and the nightly S3 backup.
-- [ ] README and `docs/setup.md` stop describing SecObserve and Tailscale.
+- [x] Terraform: `secobserve.tf`, its user-data script, and the nightly S3 backup.
+- [x] README and `docs/setup.md` stop describing SecObserve. Tailscale goes in step 1.
+- [ ] Empty the backup bucket by hand, then apply. The bucket has no `force_destroy`,
+      so the apply cannot delete it while it holds versions.
 
 Done when `terraform plan` shows no SecObserve resources and `lab run --all` finishes
 with no SecObserve to talk to.

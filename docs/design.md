@@ -749,6 +749,12 @@ of the lab's own replays every read of one tenant's object as the other tenant.
 
 ### D14 — One run path: a job contract, a `lab` CLI, and SecObserve as the record
 
+*SecObserve deleted 2026-12-05 ([`mvp.md`](mvp.md), step 4).* The job contract and
+`lab` stand. Step 3 below, the upload, is gone, so reports stay in the run's
+directory until the lab's store takes them (D18). The SecObserve model further down
+is kept as the record of what the store has to match, such as the 786 CycloneDX
+findings and the second-upload check.
+
 **Chosen:** every scanner, the cross-tenant harness included, is a job with one
 contract. One command, `lab`, runs any job on the scanner box, and its last step
 uploads the job's report to [SecObserve](https://github.com/SecObserve/SecObserve).
@@ -1592,6 +1598,14 @@ they did not — the same discipline the AppSec plan holds itself to.
   sandbox is designed first, the agent chosen second.
 
 ## Log
+
+- **2026-12-05 (SecObserve deleted)** — `mvp.md` step 4 done first rather than
+  last. Nothing reads the findings before the app exists. With the box gone, step 1
+  also has one box fewer to move off Tailscale. The 919 findings and the newest
+  database dump were exported first and are kept outside the repository. `lab` keeps
+  each report in the run's directory, so `job_finished` swaps SecObserve's counts for
+  the report's path and the events version goes to 2. The harness milestone waits
+  for the store, since a finding now has nowhere to be recorded.
 
 - **2026-12-05 (MVP)** — `mvp.md` added. The MVP is one scanner through the lab's own
   store and app, with SecObserve and Tailscale removed as early as each can be: access
