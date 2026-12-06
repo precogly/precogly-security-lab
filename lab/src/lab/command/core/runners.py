@@ -143,7 +143,7 @@ class LiveRunner:
             except httpx.HTTPError as err:
                 raise CommandError(request, str(err)) from None
         # Every API lab calls answers 2xx on success, so anything else fails,
-        # with the body: SecObserve says there what was wrong with a request.
+        # with the body, where an API says what was wrong with a request.
         if not response.is_success:
             raise HttpError(request, response.status_code, response.text)
         return HttpResponse(response.status_code, response.text)

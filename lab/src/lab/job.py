@@ -60,7 +60,7 @@ _FIELDS = frozenset(
         "entrypoint",
     }
 )
-# No parser name: SecObserve detects the parser from the report itself.
+# No parser name: a report's format is detected from the report itself.
 _REQUIRED = frozenset({"name", "image", "command", "report"})
 
 
@@ -74,7 +74,7 @@ class Job:
     image: str
     command: tuple[str, ...]
     report: str
-    # The built image this job scans, if any, so SecObserve labels its findings
+    # The built image this job scans, if any, so its findings can be labelled
     # with that image and the commit it was built from.
     scans_image: str | None
     inputs: frozenset[Input]

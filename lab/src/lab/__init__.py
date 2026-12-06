@@ -1,4 +1,4 @@
-"""The lab's one run path: run a scan job, then upload its report to SecObserve.
+"""The lab's one run path: run a scan job and keep its report.
 
 Every scanner is a job with the same inputs and one report as output, so adding
 a tool is one job definition rather than another script.

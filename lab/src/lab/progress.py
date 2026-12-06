@@ -37,13 +37,10 @@ def _elapsed(start: datetime, end: datetime) -> str:
 
 
 def result(item: Event) -> tuple[bool, str]:
-    """Whether a finished job succeeded, and its line: `ok · 36 updated`."""
+    """Whether a finished job succeeded, and its line: `ok · findings.sarif`."""
     if item.get("status") == "ok":
-        counts = item.get("observations") or {}
-        parts = [
-            f"{counts[k]} {k}" for k in ("new", "updated", "resolved") if counts.get(k)
-        ]
-        return True, " · ".join(["ok", *parts]) if parts else "ok · no findings"
+        report = item.get("report")
+        return True, f"ok · {report.rsplit('/', 1)[-1]}" if report else "ok"
     first_line = (item.get("error") or "").strip().splitlines()[:1]
     return False, " · ".join([str(item.get("status")), *first_line])
 

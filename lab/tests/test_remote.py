@@ -122,7 +122,7 @@ def test_off_a_terminal_each_job_is_a_line() -> None:
     display = Display(Console(file=out, width=100))
     finished = json.loads(line("job_finished", job="semgrep", status="ok"))
     finished["at"] = "2026-10-18T09:01:12+00:00"
-    finished["observations"] = {"new": 0, "updated": 36, "resolved": 0}
+    finished["report"] = "/var/lib/lab/runs/r1/semgrep/findings.sarif"
     for text in [
         line("run", run="r1", precogly="94dd831e", jobs=["semgrep", "zap"]),
         line("job_started", job="semgrep"),
@@ -135,7 +135,7 @@ def test_off_a_terminal_each_job_is_a_line() -> None:
     assert out.getvalue().splitlines() == [
         "run r1, Precogly at 94dd831",
         "  started  semgrep",
-        "  ✓ semgrep          ok · 36 updated (1m12s)",
+        "  ✓ semgrep          ok · findings.sarif (1m12s)",
         "  started  zap",
         "  ✗ zap              timeout · timed out (0m00s)",
     ]

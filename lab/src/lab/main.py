@@ -1,11 +1,8 @@
-"""The `lab` command: list jobs, run them against the lab's Precogly, and export
-their findings."""
+"""The `lab` command: list jobs and run them against the lab's Precogly."""
 
 from __future__ import annotations
 
 import getpass
-import json
-import os
 import socket
 import sys
 import uuid
@@ -16,33 +13,23 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Annotated
 
-import keyring
 import typer
-from keyring.errors import KeyringError
 from rich.console import Console
 
-from lab import auth, findings, remote
-from lab.auth import AuthError
+from lab import remote
 from lab.command import (
     CommandError,
     CommandRunner,
     DryRunRunner,
-    HttpError,
     LiveRunner,
-    aws,
-    clipboard,
-    secobserve,
     tailscale,
 )
 from lab.events import VERSION, EventLog, event, lab_commit
-from lab.findings import FindingsError, StatusChoice
 from lab.job import Job, JobError, load_jobs
 from lab.progress import Display
 from lab.remote import RemoteError
 from lab.run import (
-    REGION,
     ROOT,
-    SECOBSERVE_HOST,
     Status,
     Stopped,
     execute,
@@ -53,21 +40,16 @@ from lab.target import TargetError, load_target
 # The only target until a second exists, so `lab run` takes no --target.
 TARGET = "pentest"
 STOPPED_MESSAGE = (
-    "stopped by `lab run --remote --stop`; the job running then was not uploaded"
+    "stopped by `lab run --remote --stop`; the job running then left no report"
 )
 
 app = typer.Typer(
     help="Run scan jobs against the lab's Precogly instance.",
     no_args_is_help=True,
     add_completion=False,
-    # A traceback's locals can hold a token; never print them.
+    # A traceback's locals can hold a job's secrets; never print them.
     pretty_exceptions_show_locals=False,
 )
-auth_app = typer.Typer(
-    help="Log in to SecObserve: mint, show, or revoke this machine's token.",
-    no_args_is_help=True,
-)
-app.add_typer(auth_app, name="auth")
 
 
 def _definitions(kind: str) -> Path:
@@ -97,16 +79,12 @@ class Box(StrEnum):
 
     PENTEST = "pentest"
     PRECOGLY = "precogly"
-    SECOBSERVE = "secobserve"
 
 
 def _box_urls(runner: CommandRunner) -> dict[str, str]:
     tailnet = tailscale.tailnet_suffix(runner)
     target = load_target(_definitions("targets") / f"{TARGET}.toml")
-    return {
-        "pentest": target.url(tailnet),
-        "secobserve": f"https://{SECOBSERVE_HOST}.{tailnet}",
-    }
+    return {"pentest": target.url(tailnet)}
 
 
 @app.command("open")
@@ -118,7 +96,7 @@ def open_box(
         bool, typer.Option("--no-browser", "-n", help="Print the URL; open nothing.")
     ] = False,
 ) -> None:
-    """Open Precogly or SecObserve in the browser, or print its URL."""
+    """Open Precogly in the browser, or print its URL."""
     runner = LiveRunner()
     urls = _box_urls(runner)
     if box is None:
@@ -132,13 +110,6 @@ def open_box(
     if not webbrowser.open(url):
         print(f"lab: no browser to open; the URL is {url}", file=sys.stderr)
         raise typer.Exit(1)
-    if box is Box.SECOBSERVE and (password := _admin_password(runner)):
-        # Only macOS is sure to have a clipboard command; elsewhere, print.
-        if sys.platform == "darwin":
-            runner.run(clipboard.copy(password))
-            print(f"✓ Copied {auth.ADMIN}'s password to the clipboard")
-        else:
-            print(f"{auth.ADMIN}'s password: {password}")
 
 
 @app.command()
@@ -171,20 +142,14 @@ def run(
             "--stop", help="Stop the scanner box's run in progress, and clean up."
         ),
     ] = False,
-    output: Annotated[
-        Path | None,
-        typer.Option(
-            "--output", "-o", help="With --remote: export the findings here after."
-        ),
-    ] = None,
     events_to: Annotated[
         Path | None,
         typer.Option("--events", help="Append the run's events to this file."),
     ] = None,
 ) -> None:
-    """Run jobs, then upload each report to SecObserve."""
+    """Run jobs; each report stays in the run's directory where it ran."""
     if stop_run:
-        if names or everything or attach or output or dry_run:
+        if names or everything or attach or dry_run:
             raise JobError("--stop stops the run in progress; it takes nothing else")
         _remote_stop()
         return
@@ -194,10 +159,8 @@ def run(
                 f"--dry-run runs on the scanner box: ssh {remote.SCANNER} "
                 "lab run <job>... --dry-run"
             )
-        _remote(names or [], everything, attach, output)
+        _remote(names or [], everything, attach)
         return
-    if output:
-        raise JobError("-o exports after a --remote run; use `lab findings -o`")
     # Only the scanner box's first boot creates the run root. Anywhere else, say
     # where runs go instead of failing on the first mkdir.
     if not dry_run and not ROOT.is_dir():
@@ -239,9 +202,7 @@ def run(
         print(f"dry run {rid}: nothing was changed")
         return
     for outcome in outcomes:
-        c = outcome.observations
-        counts = f"{c.new} new, {c.updated} updated, {c.resolved} resolved" if c else ""
-        print(f"{outcome.job:<18} {outcome.status:<16} {counts}")
+        print(f"{outcome.job:<18} {outcome.status:<16} {outcome.report or ''}")
         if outcome.error:
             print(f"  {outcome.error}", file=sys.stderr)
     print(f"run {rid}")
@@ -262,16 +223,10 @@ def _remote_stop() -> None:
     print("lab: nothing left behind")
 
 
-def _remote(
-    names: list[str], everything: bool, attach: bool, output: Path | None
-) -> None:
-    """Start a run on the scanner box, or attach to one; follow it; then export."""
+def _remote(names: list[str], everything: bool, attach: bool) -> None:
+    """Start a run on the scanner box, or attach to one, and follow it."""
     runner = LiveRunner()
     local = load_jobs(_definitions("jobs"))
-    url = _secobserve_url(runner)
-    now = datetime.now(UTC)
-    # Checked first: a missing login found after the run would waste it.
-    token = auth.token(keyring, url, os.environ, now.date()) if output else None
 
     running = remote.unit(runner)
     if attach:
@@ -296,7 +251,6 @@ def _remote(
     assert running.nonce is not None, "start and attach both name the events file"
 
     display = Display(Console(stderr=True))
-    ran: list[str] = []
     ok = False
     try:
         for item in remote.follow(runner, running.nonce, running.main_pid):
@@ -325,169 +279,8 @@ def _remote(
     finally:
         display.close()
 
-    if output and token and ran:
-        doc = findings.export(
-            runner,
-            url,
-            token,
-            findings.statuses([]),
-            ran,
-            datetime.now(UTC),
-            note=lambda text: print(f"lab: {text}", file=sys.stderr),
-        )
-        output.write_text(json.dumps(doc, indent=2) + "\n")
-        print(f"{len(doc['findings'])} findings to {output}", file=sys.stderr)
     if not ok:
         raise typer.Exit(1)
-
-
-@app.command("findings")
-def export_findings(
-    output: Annotated[
-        Path | None, typer.Option("--output", "-o", help="Write here, not stdout.")
-    ] = None,
-    job: Annotated[
-        str | None, typer.Option("--job", help="One job's findings, by name.")
-    ] = None,
-    status: Annotated[
-        list[StatusChoice] | None,
-        typer.Option(
-            "--status",
-            help="active (the default), all but resolved, or one status; repeatable.",
-        ),
-    ] = None,
-) -> None:
-    """Export findings from SecObserve as JSON."""
-    # A misspelt job would otherwise look like one that never uploaded.
-    if job and job not in load_jobs(_definitions("jobs")):
-        raise JobError(f"no job named {job!r}; `lab jobs` lists them")
-    runner = LiveRunner()
-    url = _secobserve_url(runner)
-    now = datetime.now(UTC)
-    doc = findings.export(
-        runner,
-        url,
-        auth.token(keyring, url, os.environ, now.date()),
-        findings.statuses(status or []),
-        [job] if job else None,
-        now,
-        note=lambda text: print(f"lab: {text}", file=sys.stderr),
-    )
-    text = json.dumps(doc, indent=2) + "\n"
-    if output:
-        output.write_text(text)
-        print(f"{len(doc['findings'])} findings to {output}", file=sys.stderr)
-    else:
-        sys.stdout.write(text)
-
-
-def _secobserve_url(runner: CommandRunner) -> str:
-    return f"https://{SECOBSERVE_HOST}.{tailscale.tailnet_suffix(runner)}"
-
-
-def _admin_password(runner: CommandRunner) -> str | None:
-    """The admin password from Secrets Manager, or None, saying why, without AWS."""
-    try:
-        password = aws.secobserve_admin_password(runner, REGION)
-    except CommandError:
-        password = ""
-    if not password:
-        print(f"lab: could not read {aws.SECOBSERVE_ADMIN} from AWS", file=sys.stderr)
-        return None
-    return password
-
-
-def _password(from_stdin: bool) -> str:
-    if from_stdin:
-        password = sys.stdin.readline().rstrip("\n")
-    elif sys.stdin.isatty():
-        password = typer.prompt("SecObserve password", hide_input=True)
-    else:
-        raise AuthError("no terminal to ask for the password: pass --password-stdin")
-    if not password:
-        raise AuthError("the password is empty")
-    return password
-
-
-PasswordStdin = Annotated[
-    bool,
-    typer.Option("--password-stdin", help="Read the password from stdin."),
-]
-
-
-@auth_app.command("login")
-def auth_login(
-    username: Annotated[
-        str | None, typer.Option("--username", "-u", help="Your SecObserve username.")
-    ] = None,
-    password_stdin: PasswordStdin = False,
-) -> None:
-    """Check the tailnet and SecObserve, then mint and store a token."""
-    runner = LiveRunner()
-    # Checked before asking for anything, so a network problem is not reported
-    # as a failed login.
-    url = _secobserve_url(runner)
-    secobserve.health(runner, url)
-    if username is None:
-        if not sys.stdin.isatty():
-            raise AuthError("no terminal to ask for the username: pass --username")
-        username = typer.prompt("SecObserve username")
-    password = None
-    if username == auth.ADMIN and not password_stdin:
-        password = _admin_password(runner)
-    if password is None:
-        password = _password(password_stdin)
-    try:
-        credential = auth.login(
-            runner, keyring, url, username, password, datetime.now(UTC).date()
-        )
-    except KeyringError as err:
-        raise AuthError(
-            f"no system keyring to keep the token in ({err}); set {auth.ENV} instead"
-        ) from None
-    print(
-        f"✓ Logged in to {url} as {credential.user}; token expires {credential.expires}"
-    )
-
-
-@auth_app.command("status")
-def auth_status() -> None:
-    """Show where tailscale is, whether SecObserve answers, and the token."""
-    runner = LiveRunner()
-    print(f"tailscale   {tailscale.location() or 'not found'}")
-    url = _secobserve_url(runner)
-    secobserve.health(runner, url)
-    print(f"secobserve  {url} answers")
-    if os.environ.get(auth.ENV):
-        source = f"{auth.ENV}"
-    else:
-        credential = auth.stored(keyring, url)
-        if credential is None:
-            raise AuthError(f"not logged in to {url}. {auth.LOGIN}")
-        source = f"keyring, {credential.user}, expires {credential.expires}"
-    token = auth.token(keyring, url, os.environ, datetime.now(UTC).date())
-    # Any authenticated read shows whether SecObserve still takes the token.
-    secobserve.get(runner, url, token, "/api/products/", [("page_size", "1")])
-    print(f"token       {source}; accepted")
-
-
-@auth_app.command("logout")
-def auth_logout(password_stdin: PasswordStdin = False) -> None:
-    """Revoke this machine's token in SecObserve, then forget it."""
-    runner = LiveRunner()
-    url = _secobserve_url(runner)
-    stored = auth.stored(keyring, url)
-    if stored is None:
-        raise AuthError(f"not logged in to {url}")
-    password = None
-    if stored.user == auth.ADMIN and not password_stdin:
-        password = _admin_password(runner)
-    if password is None:
-        password = _password(password_stdin)
-    credential = auth.logout(runner, keyring, url, password)
-    print(
-        f"✓ Logged out of {url}; {credential.user}'s token for this machine is revoked"
-    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -499,17 +292,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"lab: {STOPPED_MESSAGE}", file=sys.stderr)
         # 128 + SIGTERM, as a shell reports a process SIGTERM ended.
         return 143
-    except HttpError as err:
-        print(f"lab: {auth.rejected(err) or err}", file=sys.stderr)
-        return 1
-    except (
-        JobError,
-        TargetError,
-        CommandError,
-        FindingsError,
-        AuthError,
-        RemoteError,
-    ) as err:
+    except (JobError, TargetError, CommandError, RemoteError) as err:
         print(f"lab: {err}", file=sys.stderr)
         return 1
     return 0

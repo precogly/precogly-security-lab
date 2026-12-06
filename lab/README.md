@@ -1,28 +1,23 @@
 # lab
 
 The one way scans run in the lab: `lab run` starts a scan job against the
-Precogly instance, then uploads its report to SecObserve. It runs on the
-scanner box.
+Precogly instance and keeps its report. It runs on the scanner box.
 
 ```text
 lab jobs                    list jobs; fail on any that do not load
-lab run <job>... | --all    run jobs, then upload each report
+lab run <job>... | --all    run jobs; print where each report is
 lab run <job> --dry-run     read the real tailnet, address and commit; print every
                             change a run would make; make none
-lab run --all --remote -o F  from a laptop: run on the scanner box, follow, export
+lab run --all --remote      from a laptop: run on the scanner box, and follow it
 lab run --remote --attach   follow the scanner box's run in progress
 lab run --remote --stop     stop it, clean up, and report anything left behind
-lab open [precogly|secobserve] [-n]
-                            open a box in the browser (-n prints the URL); none lists them.
-                            SecObserve's admin password goes to the clipboard
-lab auth login|status|logout
-                            mint, show, or revoke this machine's SecObserve token
-lab findings [-o FILE]      export active findings as JSON; --job, --status
+lab open [precogly] [-n]    open Precogly in the browser (-n prints the URL)
 ```
 
-A run's files land in `/var/lib/lab/runs/<run-id>/<job>/`: the report, the
-container's `job.log`, and `meta.json` with the status, exit code, and how many
-findings SecObserve counted as new, updated and resolved.
+A run's files land in `/var/lib/lab/runs/<run-id>/<job>/` on the scanner box:
+the report, the container's `job.log`, and `meta.json` with the status, exit
+code and the report's path. Nothing copies them off the box yet; until the
+findings store exists, read them with `ssh scanner`.
 
 ## Adding a job
 
@@ -42,9 +37,8 @@ timeout   = "30m"                              # optional; default 1h
 # scans_image = "precogly-backend"             # labels image findings with the commit
 ```
 
-The report must be in a format SecObserve parses, which it detects from the file:
-SARIF for code findings, CycloneDX for image findings (SARIF loses which package),
-or a format with its own parser such as ZAP's JSON. Check the job loads with
+The report is SARIF for code findings, CycloneDX for image findings (SARIF loses
+which package), or a tool's own format such as ZAP's JSON. Check the job loads with
 `lab jobs`, and see exactly what it would run with `lab run <job> --dry-run`.
 
 ## How it is built
@@ -56,10 +50,8 @@ src/lab/
   target.py      the target definition (targets/pentest.toml)
   container.py   the `docker run` every job gets
   inputs.py      Precogly's source and images, for jobs that scan them
-  run.py         one run: jobs, report checks, uploads, meta.json
-  sarif.py       rewrites SARIF paths to repository paths before upload
-  auth.py        lab auth: this machine's SecObserve token, in the system keyring
-  findings.py    lab findings: the record, exported in a versioned schema
+  run.py         one run: jobs, report checks, meta.json
+  sarif.py       rewrites SARIF paths to repository paths; not yet called
   events.py      the events a run writes as it goes, versioned
   remote.py      lab run --remote: the lab-run unit on the box, and following it
   progress.py    drawing a run's events, live on a terminal

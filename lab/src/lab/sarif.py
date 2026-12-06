@@ -1,4 +1,4 @@
-"""Preparing a job's SARIF report for upload to SecObserve."""
+"""Preparing a job's SARIF report for a findings record."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class SarifError(ValueError):
 
 
 def prepare(report: str, job: str) -> dict[str, Any]:
-    """Make a job's report fit for upload, and return it.
+    """Make a job's report fit for a findings record, and return it.
 
     Paths under the source mount become relative to Precogly's repository. A
     finding matches its earlier self by its location, so a path that depended

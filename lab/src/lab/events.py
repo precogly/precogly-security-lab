@@ -7,10 +7,10 @@ machine-readable UI does, so adding a field needs no new version; removing one
 or changing its meaning does.
 
 ```text
-version       {"events": 1, "lab": "<commit lab was installed at>"}
+version       {"events": 2, "lab": "<commit lab was installed at>"}
 run           {"run": "<run ID>", "precogly": "<commit>", "jobs": [...]}
 job_started   {"job": "semgrep"}
-job_finished  {"job": "semgrep", "status": "ok", "observations": {...} | null,
+job_finished  {"job": "semgrep", "status": "ok", "report": "<path>" | null,
                "error": null}
 run_finished  {"run": "<run ID>", "ok": true}
 failed        {"error": "..."}   a run that ended before or between jobs
@@ -25,7 +25,8 @@ from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from typing import Any, TextIO
 
-VERSION = 1
+# 2: job_finished lost `observations` (SecObserve's counts) and gained `report`.
+VERSION = 2
 
 Event = dict[str, Any]
 

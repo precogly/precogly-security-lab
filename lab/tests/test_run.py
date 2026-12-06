@@ -16,7 +16,6 @@ import pytest
 
 from lab.command import Command, DryRunRunner, Effect, Result
 from lab.command.fake import FakeRunner
-from lab.command.secobserve import Counts
 from lab.job import Input, load_job
 from lab.run import Status, Stopped, execute, run_id, stop_on_sigterm
 from lab.target import load_target
@@ -80,24 +79,8 @@ def test_a_job_with_inputs_builds_them_once_for_the_commit(tmp_path: Path) -> No
     assert printed.count("docker save") == 2
 
 
-TOKEN = "so-token-0123456789abcdef"
-UPLOAD = "/api/import/file_upload_observations_by_name/"
-
-
 def real_box(box: FakeRunner | None = None) -> FakeRunner:
     box = lab_box(box)
-    box.on("aws", "secretsmanager", stdout=TOKEN + "\n")
-    box.respond(
-        "POST",
-        UPLOAD,
-        body=json.dumps(
-            {
-                "observations_new": 13,
-                "observations_updated": 0,
-                "observations_resolved": 0,
-            }
-        ),
-    )
     # ZAP exits 2 for warnings; that is not a failure.
     box.on("docker", "run", returncode=2)
     return box
@@ -112,34 +95,27 @@ def meta(box: FakeRunner) -> dict[str, object]:
     return doc
 
 
-def test_a_finished_job_is_uploaded_and_recorded(tmp_path: Path) -> None:
+def test_a_finished_job_records_where_its_report_is(tmp_path: Path) -> None:
     box = real_box()
-    _, [outcome] = execute([ZAP], TARGET, box, now=NOW, root=tmp_path)
+    rid, [outcome] = execute([ZAP], TARGET, box, now=NOW, root=tmp_path)
 
     assert (outcome.status, outcome.exit_code) == (Status.OK, 2)
-    assert outcome.observations == Counts(new=13, updated=0, resolved=0)
-    [upload] = box.requests
-    assert upload.url == f"https://secobserve.tail1234.ts.net{UPLOAD}"
-    assert upload.form == {
-        "product_name": "Precogly",
-        "branch_name": "main",
-        "service": "zap-baseline",
-    }
-    # The token travels only as a secret header.
-    assert upload.headers == {"Authorization": f"APIToken {TOKEN}"}
-    assert not any(TOKEN in arg for c in box.commands for arg in c.argv)
+    report = f"{tmp_path}/runs/{rid}/zap-baseline/{ZAP.report}"
+    assert outcome.report == report
     assert meta(box)["status"] == "ok"
+    assert meta(box)["report"] == report
+    assert not box.requests
 
 
-def test_a_missing_report_is_never_uploaded(tmp_path: Path) -> None:
-    # An upload resolves every finding the report lacks, so sending nothing
-    # would resolve the job's whole history.
+def test_a_missing_report_fails_the_job(tmp_path: Path) -> None:
+    # A findings record resolves every finding a report lacks, so a job that
+    # left nothing must not pass as a clean scan.
     box = real_box()
     box.on("test", "-s", returncode=1)
     _, [outcome] = execute([ZAP], TARGET, box, now=NOW, root=tmp_path)
 
     assert outcome.status is Status.FAILED
-    assert not box.requests
+    assert outcome.report is None
     assert meta(box)["status"] == "failed"
 
 
@@ -154,7 +130,7 @@ def test_a_timeout_kills_the_container_and_is_not_reimported(tmp_path: Path) -> 
         "kill",
         "lab-20261017t163000z-94dd831-zap-baseline",
     ) in box.argvs()
-    assert not box.requests
+    assert outcome.report is None
 
 
 def test_one_failed_job_does_not_stop_the_next(tmp_path: Path) -> None:
@@ -165,52 +141,6 @@ def test_one_failed_job_does_not_stop_the_next(tmp_path: Path) -> None:
     first, second = replace(ZAP, name="first"), replace(ZAP, name="second")
     _, outcomes = execute([first, second], TARGET, box, now=NOW, root=tmp_path)
     assert [o.status for o in outcomes] == [Status.TIMEOUT, Status.OK]
-
-
-def test_sarif_is_uploaded_with_repository_paths(tmp_path: Path) -> None:
-    # A path that depends on where the source was mounted would change between
-    # runs, and every finding would count as new.
-    box = real_box()
-    report = {
-        "runs": [
-            {
-                "tool": {"driver": {"name": "Semgrep"}},
-                "results": [
-                    {
-                        "ruleId": "r",
-                        "locations": [
-                            {
-                                "physicalLocation": {
-                                    "artifactLocation": {
-                                        "uri": "/in/precogly-source/backend/app.py"
-                                    }
-                                }
-                            }
-                        ],
-                    }
-                ],
-            }
-        ]
-    }
-    box.on("cat", stdout=json.dumps(report))
-    semgrep = replace(ZAP, name="semgrep", report="report.sarif", out_mount="/out")
-    _, [outcome] = execute([semgrep], TARGET, box, now=NOW, root=tmp_path)
-
-    assert outcome.status is Status.OK
-    [prepared] = [
-        c
-        for c in box.commands
-        if c.argv[:1] == ("tee",) and c.argv[1].endswith("upload.sarif")
-    ]
-    assert prepared.stdin is not None
-    doc = json.loads(prepared.stdin)
-    uri = doc["runs"][0]["results"][0]["locations"][0]["physicalLocation"][
-        "artifactLocation"
-    ]["uri"]
-    assert uri == "backend/app.py"
-    [upload] = box.requests
-    assert upload.file is not None
-    assert upload.file[1].name == "upload.sarif"
 
 
 def test_a_run_reports_each_job_as_it_starts_and_ends(tmp_path: Path) -> None:
@@ -233,7 +163,7 @@ def test_a_run_reports_each_job_as_it_starts_and_ends(tmp_path: Path) -> None:
         ("run_finished", None),
     ]
     assert events[0]["jobs"] == ["first", "second"]
-    assert events[2]["observations"] == {"new": 13, "updated": 0, "resolved": 0}
+    assert str(events[2]["report"]).endswith(f"/first/{ZAP.report}")
     assert events[-1]["ok"] is True
 
 

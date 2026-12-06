@@ -13,15 +13,13 @@ from importlib.resources import files
 from pathlib import Path
 
 import lab
-from lab import inputs, sarif
+from lab import inputs
 from lab.command import (
-    CommandError,
     CommandRunner,
     CommandTimeout,
     aws,
     docker,
     fs,
-    secobserve,
     tailscale,
 )
 from lab.container import Run, built_image_ref, container_name, run_args
@@ -31,21 +29,17 @@ from lab.target import Target
 
 # Terraform's default region.
 REGION = "us-east-1"
-# Run directories, inputs and logs, on the scanner box.
+# Run directories, inputs, reports and logs, on the scanner box.
 ROOT = Path("/var/lib/lab")
-# SecObserve's tailnet machine name.
-SECOBSERVE_HOST = "secobserve"
 
 
 class Status(StrEnum):
     OK = "ok"
-    # The job ended without a non-empty report. Not uploaded.
+    # The job ended without a non-empty report.
     FAILED = "failed"
     TIMEOUT = "timeout"
-    # The report exists but SecObserve did not take it.
-    UPLOAD_FAILED = "upload-failed"
-    # The run was stopped (`lab run --remote --stop`) while this job ran. Not
-    # uploaded: a partial report would resolve every finding it lacks.
+    # The run was stopped (`lab run --remote --stop`) while this job ran. Its
+    # report is partial.
     STOPPED = "stopped"
 
 
@@ -83,8 +77,8 @@ class Outcome:
     # The container's exit code, recorded only: scanners exit non-zero when
     # they find something, so success is judged by the report.
     exit_code: int | None
-    # What SecObserve did with the upload: new, updated and resolved findings.
-    observations: secobserve.Counts | None
+    # Where the job's report is, on the machine that ran it; None unless OK.
+    report: str | None
     error: str | None
 
 
@@ -135,7 +129,7 @@ def execute(
     region: str = REGION,
     on_event: Callable[[Event], None] = lambda _: None,
 ) -> tuple[str, list[Outcome]]:
-    """Run each job, then upload each report that exists. Returns the run ID
+    """Run each job and check it left a non-empty report. Returns the run ID
     and one outcome per job.
 
     Through DryRunRunner this prints every change it would make, having read
@@ -158,8 +152,6 @@ def execute(
     inputs.prune(runner, sha, root)
     prepared = inputs.prepare(runner, wanted, sha, root)
 
-    secobserve_url = f"https://{SECOBSERVE_HOST}.{tailnet}"
-    token: str | None = None
     outcomes = []
     for job in jobs:
         out_dir = run_dir / job.name
@@ -187,7 +179,7 @@ def execute(
             for name, env in job.secret_env.items()
         }
         exit_code: int | None = None
-        counts: secobserve.Counts | None = None
+        report_path: str | None = None
         error: str | None = None
         stopping = False
         stack_file = Path(str(files("lab") / "stacks" / "precogly" / "compose.yml"))
@@ -237,34 +229,13 @@ def execute(
 
         if status is Status.OK:
             report = out_dir / job.report
-            # An upload resolves every finding the report lacks, so a missing
-            # or empty report must never be sent: it would resolve the job's
-            # whole history.
+            # A findings record resolves every finding a report lacks, so a
+            # missing or empty report must never count as a clean scan.
             if not fs.non_empty(runner, report):
                 status = Status.FAILED
                 error = f"no report at {report}; see {out_dir / 'job.log'}"
             else:
-                try:
-                    if token is None:
-                        token = aws.secobserve_token(runner, region)
-                    counts = secobserve.submit(
-                        runner,
-                        secobserve_url,
-                        token,
-                        secobserve.Upload(
-                            report=_for_upload(runner, job, report),
-                            service=job.name,
-                            docker_image=(
-                                built_image_ref(job.scans_image, sha).removeprefix(
-                                    "lab/"
-                                )
-                                if job.scans_image
-                                else None
-                            ),
-                        ),
-                    )
-                except (CommandError, sarif.SarifError) as err:
-                    status, error = Status.UPLOAD_FAILED, str(err)
+                report_path = str(report)
 
         outcome = Outcome(
             job=job.name,
@@ -276,7 +247,7 @@ def execute(
             finished=clock().isoformat(),
             status=status,
             exit_code=exit_code,
-            observations=counts,
+            report=report_path,
             error=error,
         )
         meta = json.dumps(asdict(outcome), indent=2) + "\n"
@@ -288,7 +259,7 @@ def execute(
                 clock(),
                 job=job.name,
                 status=str(status),
-                observations=asdict(counts) if counts else None,
+                report=report_path,
                 error=error,
             )
         )
@@ -299,17 +270,3 @@ def execute(
     ok = all(o.status is Status.OK for o in outcomes)
     on_event(event("run_finished", clock(), run=rid, ok=ok))
     return rid, outcomes
-
-
-def _for_upload(runner: CommandRunner, job: Job, report: Path) -> Path:
-    """The file to upload: SARIF with repository paths, or the report as is.
-
-    SARIF from a source scan carries container paths (/in/precogly-source/...),
-    and a finding whose path changes between runs counts as new.
-    """
-    if report.suffix != ".sarif":
-        return report
-    prepared = sarif.prepare(fs.read_text(runner, report), job.name)
-    upload = report.with_name("upload.sarif")
-    runner.run(fs.write_text(upload, json.dumps(prepared)))
-    return upload
