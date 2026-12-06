@@ -70,10 +70,23 @@ function RunPicker({ runs, current, onRun }: { runs: Scan[]; current: Scan; onRu
   );
 }
 
-export function RunHeader({ runs, current, onRun }: { runs: Scan[]; current: Scan; onRun: (s: Scan) => void }) {
+export function RunHeader({
+  title,
+  runs,
+  current,
+  onRun,
+}: {
+  title: string;
+  runs: Scan[];
+  current: Scan;
+  onRun: (s: Scan) => void;
+}) {
   return (
     <header className="mb-5">
-      <h1 className="font-mono text-xl font-semibold">{current.job}</h1>
+      <h1 className="flex items-baseline gap-3 text-xl font-semibold">
+        {title}
+        <span className="font-mono text-sm font-normal text-muted-foreground">{current.job}</span>
+      </h1>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
         <RunPicker runs={runs} current={current} onRun={onRun} />
         <span>

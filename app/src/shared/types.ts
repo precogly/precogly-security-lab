@@ -124,7 +124,20 @@ export interface LabJob {
   name: string;
   /** Null for a job whose report is not stored. */
   stores: "package" | "code" | null;
+  /** The job's label, from its definition. */
+  title: string;
+  section: Section;
 }
+
+/** What a job looks at, which decides where its tab goes. */
+export type Section = "image" | "code" | "app";
+
+/** The sections in the order the app shows them, with their labels. */
+export const SECTIONS: [Section, string][] = [
+  ["image", "Images"],
+  ["code", "Code"],
+  ["app", "Running app"],
+];
 
 /** A run asked for in the app, and how far the scanner box has got with it. */
 export interface RunRequest {

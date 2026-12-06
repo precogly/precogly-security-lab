@@ -6,14 +6,17 @@ import { formatTime } from "@/lib/format";
 
 export function RequestStatus({
   request,
+  title,
   onOpenRun,
   onDismiss,
 }: {
   request: RunRequest;
+  /** A job's label, by name. */
+  title: (job: string) => string;
   onOpenRun: (runId: string) => void;
   onDismiss: () => void;
 }) {
-  const jobs = request.jobs.join(", ");
+  const jobs = request.jobs.map(title).join(", ");
   const done = request.status === "finished" || request.status === "failed";
   return (
     <div className="border-b bg-muted/50 px-8 py-2 text-sm">
@@ -22,8 +25,7 @@ export function RequestStatus({
           <>
             <Loader2 className="size-4 animate-spin text-muted-foreground" />
             <span>
-              Queued by {request.requestedBy} at {formatTime(request.requestedAt)}:{" "}
-              <span className="font-mono">{jobs}</span>
+              Queued by {request.requestedBy} at {formatTime(request.requestedAt)}: {jobs}
             </span>
           </>
         )}
@@ -31,7 +33,7 @@ export function RequestStatus({
           <>
             <Loader2 className="size-4 animate-spin text-primary" />
             <span>
-              Running <span className="font-mono">{jobs}</span>
+              Running {jobs}
               {request.startedAt && ` since ${formatTime(request.startedAt)}`}, asked by {request.requestedBy}
             </span>
           </>

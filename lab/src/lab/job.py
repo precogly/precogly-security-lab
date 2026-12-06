@@ -23,6 +23,15 @@ class Input(StrEnum):
     RULES = "semgrep-rules"
 
 
+class Section(StrEnum):
+    """Where the findings app puts a job's tab: what the job looks at."""
+
+    IMAGE = "image"
+    CODE = "code"
+    # The running instance or a stack, over HTTP.
+    APP = "app"
+
+
 class Findings(StrEnum):
     """A parser that turns a job's report into rows in the findings store.
 
@@ -62,6 +71,8 @@ _DURATION = re.compile(r"([1-9][0-9]*)([smh])")
 _FIELDS = frozenset(
     {
         "name",
+        "title",
+        "section",
         "image",
         "command",
         "report",
@@ -76,7 +87,7 @@ _FIELDS = frozenset(
         "findings",
     }
 )
-_REQUIRED = frozenset({"name", "image", "command", "report"})
+_REQUIRED = frozenset({"name", "title", "section", "image", "command", "report"})
 
 
 class JobError(ValueError):
@@ -105,6 +116,9 @@ class Job:
     workdir: str | None = None
     # The parser for the findings store; None keeps the report on the box only.
     findings: Findings | None = None
+    # How the findings app labels the job, and which section its tab is in.
+    title: str = ""
+    section: Section = Section.APP
 
     @property
     def built_image(self) -> str | None:
@@ -147,6 +161,8 @@ def _parse(raw: dict[str, Any], stem: str) -> Job:
     if name != stem:
         raise JobError(f"name {name!r} must match the file name {stem!r}")
 
+    title = _string(raw, "title")
+    section = _enum(Section, _string(raw, "section"), "section")
     inputs = frozenset(_enum(Input, v, "input") for v in _strings(raw, "inputs", []))
     image = _string(raw, "image")
     _check_image(image, inputs)
@@ -225,6 +241,8 @@ def _parse(raw: dict[str, Any], stem: str) -> Job:
         entrypoint=entrypoint,
         workdir=workdir,
         findings=findings,
+        title=title,
+        section=section,
     )
 
 

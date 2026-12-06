@@ -47,5 +47,7 @@ INSERT INTO code_finding (run_id, job, key, rule, path, start_line, end_line,
 -- The jobs lab worker would publish, and an empty queue.
 DELETE FROM run_request;
 DELETE FROM lab_job;
-INSERT INTO lab_job VALUES ('semgrep', 'code'), ('trivy-backend', 'package'),
-  ('zap-baseline', NULL);
+INSERT INTO lab_job (name, stores, title, section) VALUES
+  ('semgrep', 'code', 'Source (Semgrep)', 'code'),
+  ('trivy-backend', 'package', 'Backend image', 'image'),
+  ('zap-baseline', NULL, 'ZAP baseline', 'app');
