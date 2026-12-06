@@ -10,7 +10,7 @@ import pytest
 from fake import FakeRunner
 from test_dockerfile import BACKEND, FRONTEND
 
-from lab import inputs
+from lab import inputs, semgrep_rules
 from lab.command import DryRunRunner
 from lab.inputs import InputError
 from lab.job import Input
@@ -102,3 +102,50 @@ def test_a_base_pulled_again_since_the_build_is_refused(tmp_path: Path) -> None:
     box = built(tmp_path, ["sha256:older-debian", *BUILT[1:]])
     with pytest.raises(InputError, match="pulled again"):
         inputs.prepare(box, frozenset({Input.IMAGES}), SHA, tmp_path)
+
+
+def test_semgrep_rules_are_laid_out_once_and_alone(tmp_path: Path) -> None:
+    rules = semgrep_rules.pinned()
+    base = tmp_path / "semgrep-rules" / rules.commit
+    box = FakeRunner()
+    paths = inputs.prepare(box, frozenset({Input.RULES}), SHA, tmp_path)
+
+    assert paths == {Input.RULES: base / "rules"}
+    argvs = box.argvs()
+    # Precogly is not checked out for a job that needs only the rules.
+    assert not any("precogly" in arg for argv in argvs for arg in argv)
+    assert (
+        "git",
+        "-C",
+        str(base / "clone"),
+        "remote",
+        "add",
+        "origin",
+        rules.repository,
+    ) in argvs
+    copies = [a for a in argvs if a[0] == "install"]
+    assert len(copies) == len(rules.files)
+    # The layout appears under its own name only once every file is copied.
+    move = (
+        "mv",
+        "--no-target-directory",
+        "--",
+        str(base / "rules.partial"),
+        str(base / "rules"),
+    )
+    assert argvs.index(move) > argvs.index(copies[-1])
+
+    (base / "rules").mkdir(parents=True)
+    again = FakeRunner()
+    inputs.prepare(again, frozenset({Input.RULES}), SHA, tmp_path)
+    assert again.argvs() == []
+
+
+def test_semgrep_rules_at_other_commits_are_deleted(tmp_path: Path) -> None:
+    keep = semgrep_rules.pinned().commit
+    for commit in (keep, OLD):
+        (tmp_path / "semgrep-rules" / commit).mkdir(parents=True)
+    box = FakeRunner()
+    inputs.prune(box, SHA, tmp_path)
+    removed = [a[-1] for a in box.argvs() if a[:2] == ("rm", "-rf")]
+    assert removed == [str(tmp_path / "semgrep-rules" / OLD)]

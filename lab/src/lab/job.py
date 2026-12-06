@@ -12,13 +12,15 @@ from typing import Any
 
 
 class Input(StrEnum):
-    """What lab builds from Precogly at the run's commit, once per run."""
+    """What lab prepares for a job: mostly Precogly at the run's commit."""
 
     SOURCE = "precogly-source"
     IMAGES = "precogly-images"
     # A throwaway Precogly of the job's own, which the job targets instead of the
     # instance (lab.stack). Not mounted: the job reaches it over its network.
     STACK = "precogly-stack"
+    # Semgrep's rules at the commit lab pins (lab.semgrep_rules), not Precogly's.
+    RULES = "semgrep-rules"
 
 
 class Findings(StrEnum):
@@ -70,6 +72,7 @@ _FIELDS = frozenset(
         "timeout",
         "out_mount",
         "entrypoint",
+        "workdir",
         "findings",
     }
 )
@@ -98,6 +101,8 @@ class Job:
     out_mount: str
     # Override an image's ENTRYPOINT when an asset wrapper must orchestrate it.
     entrypoint: str | None = None
+    # The container's working directory, when the image's own will not do.
+    workdir: str | None = None
     # The parser for the findings store; None keeps the report on the box only.
     findings: Findings | None = None
 
@@ -180,6 +185,12 @@ def _parse(raw: dict[str, Any], stem: str) -> Job:
     if entrypoint is not None and (not isinstance(entrypoint, str) or not entrypoint):
         raise JobError("entrypoint must be a non-empty string")
 
+    workdir = raw.get("workdir")
+    if workdir is not None and (
+        not isinstance(workdir, str) or not PurePosixPath(workdir).is_absolute()
+    ):
+        raise JobError(f"workdir {workdir!r} must be an absolute path")
+
     scans_image = raw.get("scans_image")
     if scans_image is not None:
         if scans_image not in BUILT_IMAGES:
@@ -212,6 +223,7 @@ def _parse(raw: dict[str, Any], stem: str) -> Job:
         timeout_seconds=_duration(raw.get("timeout", DEFAULT_TIMEOUT)),
         out_mount=str(mount),
         entrypoint=entrypoint,
+        workdir=workdir,
         findings=findings,
     )
 

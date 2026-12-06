@@ -1,11 +1,11 @@
-# Semgrep: static analysis of Precogly's source at the run's commit.
-#
-# p/default is a registry ruleset that changes without a version, so counts can
-# move with no change in the code. Shipping pinned rules as assets fixes that.
+# Semgrep: static analysis of Precogly's source at the run's commit, with the
+# rules p/default used, pinned (docs/design.md, "Semgrep's rules"). It runs from
+# the rules' root so local rule ids match the registry's.
 name      = "semgrep"
 image     = "semgrep/semgrep:1.181.0"
-inputs    = ["precogly-source"]
-command   = ["semgrep", "scan", "--config", "p/default", "--metrics", "off", "--sarif", "--output", "/out/report.sarif", "/in/precogly-source"]
+inputs    = ["precogly-source", "semgrep-rules"]
+workdir   = "/in/semgrep-rules"
+command   = ["semgrep", "scan", "--config", ".", "--metrics", "off", "--sarif", "--output", "/out/report.sarif", "/in/precogly-source"]
 report    = "report.sarif"
 timeout   = "30m"
 findings  = "semgrep"

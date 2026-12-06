@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from fake import FakeRunner
 
+from lab import semgrep_rules
 from lab.command import Command, DryRunRunner, Effect, Result
 from lab.job import Findings, Input, load_job
 from lab.run import Status, Stopped, execute, run_id, stop_on_sigterm
@@ -282,6 +283,20 @@ def test_a_semgrep_report_is_stored_as_code_findings(tmp_path: Path) -> None:
     assert upload.stdin is not None
     assert "COPY code_finding (" in upload.stdin
     assert "COPY finding (" not in upload.stdin
+
+
+def test_a_run_of_the_pinned_rules_links_each_rules_file(tmp_path: Path) -> None:
+    rules = tmp_path / "semgrep-rules" / semgrep_rules.pinned().commit / "rules"
+    rules.mkdir(parents=True)
+    job = replace(ZAP, findings=Findings.SEMGREP, inputs=frozenset({Input.RULES}))
+    box = store_box(upload_exit=0)
+    box.on("cat", stdout=SEMGREP_FIXTURE.read_text())
+    execute([job], TARGET, box, now=NOW, root=tmp_path)
+
+    (upload,) = [c for c in box.commands if "psql" in c.argv]
+    assert upload.stdin is not None
+    assert "semgrep-rules/blob/" in upload.stdin
+    assert "dockerfile/security/missing-user.yaml" in upload.stdin
 
 
 def test_a_failed_upload_is_not_ok(tmp_path: Path) -> None:

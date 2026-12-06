@@ -49,6 +49,18 @@ def test_loads_an_entrypoint_override(tmp_path: Path) -> None:
     assert job.entrypoint == "python"
 
 
+@pytest.mark.parametrize(
+    ("workdir", "ok"), [("/in/semgrep-rules", True), ("rules", False)]
+)
+def test_workdir_is_an_absolute_path(tmp_path: Path, workdir: str, ok: bool) -> None:
+    path = write(tmp_path, ZAP + f'workdir = "{workdir}"\n')
+    if ok:
+        assert load_job(path).workdir == workdir
+    else:
+        with pytest.raises(JobError, match="workdir"):
+            load_job(path)
+
+
 def test_load_jobs_keys_by_name(tmp_path: Path) -> None:
     write(tmp_path, ZAP)
     assert list(load_jobs(tmp_path)) == ["zap-baseline"]

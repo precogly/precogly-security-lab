@@ -40,3 +40,16 @@ def mkdir(path: Path) -> Command:
 def write_text(path: Path, text: str) -> Command:
     """Write `text` to `path`, replacing it. The parent must exist."""
     return Command(("tee", str(path)), Effect.WRITE, stdin=text)
+
+
+def install(source: Path, dest: Path) -> Command:
+    """Copy one file to `dest`, creating `dest`'s directories (GNU install)."""
+    return Command(
+        ("install", "-D", "--mode", "0644", "--", str(source), str(dest)), Effect.WRITE
+    )
+
+
+def move(source: Path, dest: Path) -> Command:
+    return Command(
+        ("mv", "--no-target-directory", "--", str(source), str(dest)), Effect.WRITE
+    )
