@@ -11,10 +11,10 @@ INSERT INTO scan VALUES
 -- before those columns existed, with them NULL.
 INSERT INTO finding (run_id, job, vulnerability, purl, package, version, severity,
                      severity_source, status, fixed_version, title, cvss_score,
-                     cvss_source, cwe, published, refs) VALUES
+                     cvss_source, cwe, published, refs, origin) VALUES
   ('20261206T054121Z-891a2d7', 'trivy-backend', 'CVE-2024-1', 'pkg:pypi/django@4.2.0',
    'django', '4.2.0', 'low', 'nvd', 'fixed', '4.2.1', 'SQL injection', 7.5, 'nvd',
-   '{CWE-89}', '2024-01-02T03:04:05Z', '{"https://example.org/a,b"}');
+   '{CWE-89}', '2024-01-02T03:04:05Z', '{"https://example.org/a,b"}', 'dependency');
 INSERT INTO finding (run_id, job, vulnerability, purl, package, version, severity,
                      severity_source) VALUES
   ('20261206T054121Z-891a2d7', 'trivy-backend', 'GHSA-xxxx', 'pkg:pypi/requests@2.0', 'requests', '2.0', 'critical', 'ghsa'),

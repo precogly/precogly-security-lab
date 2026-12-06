@@ -625,9 +625,33 @@ to it is additive and idempotent, so a boot migrates the existing data in place.
    one; `trivy-backend` at `891a2d7`). The parser takes V3 from NVD, then GHSA, then
    Red Hat, then any other source by name, and records which. Red Hat's score is for
    Red Hat's build of the package, so the app shows it with its source.
-9. **Base image or application** is the purl's type: `deb`, `apk` and `rpm` are the
-   image's OS packages, every other type the application's. No column; the purl says
-   it. Telling which image layer added a package would need Trivy's layer data.
+9. **Where a vulnerable package came from** is the `origin` column, from the image
+   layer Trivy says added it:
+
+   | layer | package type | origin | who fixes it |
+   |---|---|---|---|
+   | in the base image | any | `base` | a newer base image |
+   | added by Precogly's Dockerfile | OS (`deb`, `apk`, `rpm`) | `dockerfile` | Precogly's Dockerfile: install less, or build in a stage that is not shipped |
+   | added by Precogly's Dockerfile | any other | `dependency` | Precogly's lockfile |
+
+   A layer is the base image's when its diff ID is among the layers of the image
+   the Dockerfile's target stage starts from, following `FROM <stage>` aliases to
+   the first name that is not a stage (`python:3.12-slim` for the backend,
+   `nginx:alpine` for the frontend). `lab` records those layers beside each image
+   tar when it builds the image, while the base it built from is still local.
+
+   Rejected: the package type alone, used until 2026-12-06. In `trivy-backend` at
+   Precogly `27d8ae2` it labelled 702 findings "base image" that came from the
+   packages Precogly's Dockerfile adds with `apt-get install gcc libpq-dev`. It
+   labelled 6 findings "application" that came from the Python image's own `pip`
+   and `setuptools`.
+
+   Rejected: telling Precogly's layers by their history comment (none for
+   Precogly's, `buildkit.dockerfile.v0` for the Python image's). The comment
+   depends on the builder the scanner box happens to run.
+
+   Rows stored before the column existed have NULL; for those the app falls back
+   to the package type.
 10. **A finding's identity across runs** is the vulnerability plus the purl without
     its version. The purl carries the installed version, so matching on the whole
     purl would show an upgrade that leaves a CVE open as one finding fixed and
@@ -696,8 +720,8 @@ is in `app/`.
    Rejected: an image in GHCR or ECR, which needs a CI workflow or a push from the
    laptop for a rollback the lab does not need yet.
 6. **What it shows.** A run in the sidebar, then for that run: counts per severity
-   (each a filter), fix available, new and gone since the previous run; Application
-   and Base image tabs; search over package, CVE and title; sortable columns; CSV
+   (each a filter), fix available, new and gone since the previous run; Base image,
+   Dockerfile and Dependencies tabs, by `origin`; search over package, CVE and title; sortable columns; CSV
    export of the filtered rows; and a detail panel with the advisory text, CVSS and
    its vector, CWE and references. A run is under a thousand rows, so the API sends
    them all and the browser filters. References render as links only for http and

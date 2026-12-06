@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from lab.command import Command, CommandRunner, Effect
+from lab.command import Command, CommandRunner, Effect, Result
 
 
 def run_job(
@@ -119,6 +119,16 @@ def inspect_image(ref: str) -> Command:
         Effect.READ,
         timeout=30,
         check=False,
+    )
+
+
+def image_layers(ref: str) -> Command:
+    """An image's layer diff IDs as a JSON array, bottom layer first."""
+    return Command(
+        ("docker", "image", "inspect", "--format", "{{json .RootFS.Layers}}", ref),
+        Effect.READ,
+        timeout=30,
+        dry_run=Result(0, "[]", ""),
     )
 
 

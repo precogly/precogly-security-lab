@@ -1,10 +1,10 @@
 // Filtering, sorting and exporting one run's findings, in the browser. A run
 // is under a thousand rows, so the API sends them all and the page does this.
 
-import { SEVERITIES, isBaseImage, type Finding, type RunFinding, type Severity } from "../../shared/types.ts";
+import { SEVERITIES, originOf, type Finding, type Origin, type RunFinding, type Severity } from "../../shared/types.ts";
 
-/** Where a package comes from: the image's OS, or the application. */
-export type Scope = "all" | "app" | "base";
+/** Which origin the table shows, or every one. */
+export type Scope = "all" | Origin;
 
 /** Whether a fix exists, from Trivy's status. */
 export type Fix = "all" | "available" | "none";
@@ -35,7 +35,7 @@ export function hasFix(f: Finding): boolean {
 
 export function inScope(f: RunFinding, scope: Scope): boolean {
   if (scope === "all") return true;
-  return (scope === "base") === isBaseImage(f.purl);
+  return originOf(f) === scope;
 }
 
 /** Everything but the severity filter, so the tiles can count each severity. */

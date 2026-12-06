@@ -50,6 +50,7 @@ test("a finding carries the detail stored with it", { skip }, async () => {
   assert.deepEqual(django.cwe, ["CWE-89"]);
   assert.deepEqual(django.refs, ["https://example.org/a,b"]);
   assert.equal(django.published, "2024-01-02T03:04:05.000Z");
+  assert.equal(django.origin, "dependency");
 });
 
 test("a row stored before the detail columns reads as empty", { skip }, async () => {
@@ -58,6 +59,7 @@ test("a row stored before the detail columns reads as empty", { skip }, async ()
   assert.equal(requests.status, null);
   assert.deepEqual(requests.cwe, []);
   assert.deepEqual(requests.refs, []);
+  assert.equal(requests.origin, null);
 });
 
 test("against the previous run: new, kept across an upgrade, and gone", { skip }, async () => {

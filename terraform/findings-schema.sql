@@ -49,6 +49,12 @@ ALTER TABLE finding
     ADD COLUMN IF NOT EXISTS primary_url   text,
     ADD COLUMN IF NOT EXISTS refs          text[];
 
+-- Where a vulnerable package came from (docs/design.md, "The findings store",
+-- item 9). NULL in rows stored before the column existed.
+ALTER TABLE finding
+    ADD COLUMN IF NOT EXISTS origin text
+        CHECK (origin IN ('base', 'dockerfile', 'dependency'));
+
 -- The scanner box logs in as lab_writer. It runs untrusted code, so the role
 -- can add rows and do nothing else: no SELECT, UPDATE or DELETE, so a
 -- compromised scanner cannot read or rewrite what earlier runs stored.

@@ -39,6 +39,10 @@ STATUSES = frozenset(
 # follows, in name order.
 CVSS_PRECEDENCE = ("nvd", "ghsa", "redhat")
 
+# Where a vulnerable package came from (docs/design.md, "The findings store",
+# item 9). The store's CHECK constraint lists the same three.
+ORIGINS = frozenset({"base", "dockerfile", "dependency"})
+
 
 class ReportError(ValueError):
     """A report that is not a Trivy JSON report this parser can read."""
@@ -71,6 +75,8 @@ class Finding:
     published: str | None = None
     primary_url: str | None = None
     refs: tuple[str, ...] = ()
+    # One of ORIGINS; None when parsed without the base image's layers.
+    origin: str | None = None
 
 
 def _cvss(scores: dict[str, dict[str, object]]) -> Cvss | None:
@@ -83,14 +89,19 @@ def _cvss(scores: dict[str, dict[str, object]]) -> Cvss | None:
     return None
 
 
-def parse(text: str) -> list[Finding]:
+def parse(text: str, base_layers: frozenset[str] | None = None) -> list[Finding]:
     """Every (vulnerability, package) pair in the report, sorted.
+
+    With `base_layers`, the diff IDs of the base image's layers, each finding
+    gets an origin: `base` when its package's layer is one of them, otherwise
+    `dockerfile` for an OS package and `dependency` for any other.
 
     Raises ReportError for anything but a Trivy JSON report of schema 2, for a
     finding with no purl (it could not be matched against the next run's), for
     a severity outside SEVERITIES or a status outside STATUSES, and for two
     different records of the same (vulnerability, purl), which the store's
-    primary key could hold only one of.
+    primary key could hold only one of. With `base_layers`, also raises for a
+    finding Trivy gives no layer.
     """
     try:
         report = json.loads(text)
@@ -113,6 +124,17 @@ def parse(text: str) -> list[Finding]:
             status = vuln.get("Status", "unknown")
             if status not in STATUSES:
                 raise ReportError(f"{vid} has status {status!r}")
+            origin = None
+            if base_layers is not None:
+                layer = (vuln.get("Layer") or {}).get("DiffID")
+                if not layer:
+                    raise ReportError(f"{vid} in {purl} has no layer")
+                if layer in base_layers:
+                    origin = "base"
+                elif result.get("Class") == "os-pkgs":
+                    origin = "dockerfile"
+                else:
+                    origin = "dependency"
             finding = Finding(
                 vulnerability=vid,
                 purl=purl,
@@ -129,6 +151,7 @@ def parse(text: str) -> list[Finding]:
                 published=vuln.get("PublishedDate") or None,
                 primary_url=vuln.get("PrimaryURL") or None,
                 refs=tuple(vuln.get("References") or ()),
+                origin=origin,
             )
             # A pair listed twice collapses if the records are identical;
             # differing ones would leave the stored row up to report order.
