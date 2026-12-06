@@ -9,8 +9,8 @@ import tempfile
 from collections.abc import Generator
 from typing import Protocol, TextIO
 
-from lab.command.core.effect import CommandError, CommandTimeout, Effect
-from lab.command.core.process import Command, Result
+from lab.command.effect import CommandError, CommandTimeout, Effect
+from lab.command.process import Command, Result
 
 
 class CommandRunner(Protocol):

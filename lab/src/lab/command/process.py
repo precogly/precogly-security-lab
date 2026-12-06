@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lab.command.core.effect import Effect
+from lab.command.effect import Effect
 
 
 @dataclass(frozen=True)

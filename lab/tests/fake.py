@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 
-from lab.command.core import Command, CommandError, CommandTimeout, Result
+from lab.command import Command, CommandError, CommandTimeout, Result
 
 
 class FakeRunner:

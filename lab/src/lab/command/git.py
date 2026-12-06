@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from lab.command.core import Command, Effect
+from lab.command import Command, Effect
 
 PRECOGLY_REPO = "https://github.com/precogly/precogly.git"
 
