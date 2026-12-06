@@ -1,5 +1,5 @@
 // One finding in full, adapted from Argus's DetailDrawer: the advisory text,
-// the fix, CVSS, CWE and references the store keeps (docs/design.md, D20).
+// the fix, CVSS, CWE and references the store keeps (docs/design.md, "The findings store").
 
 import { ExternalLink } from "lucide-react";
 import type { Finding, RunFinding } from "../../shared/types.ts";

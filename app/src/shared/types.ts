@@ -36,7 +36,7 @@ export interface Finding {
   severity: Severity;
   /** The source whose rating Trivy chose; null when no source rated it. */
   severitySource: string | null;
-  // The rest are null (arrays empty) in rows stored before D20.
+  // The rest are null (arrays empty) in rows stored before 2026-12-06.
   status: Status | null;
   fixedVersion: string | null;
   title: string | null;
@@ -54,7 +54,7 @@ export interface Finding {
 export interface RunFinding extends Finding {
   /** Not in the previous run; null when there is no previous run. */
   isNew: boolean | null;
-  /** Start of the job's earliest run holding this finding, by D20's match. */
+  /** Start of the job's earliest run holding this finding, matched by vulnerability and versionless purl. */
   firstSeen: string;
 }
 

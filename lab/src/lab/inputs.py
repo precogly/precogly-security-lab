@@ -31,7 +31,7 @@ def prune(runner: CommandRunner, sha: str, root: Path) -> None:
     Each deployed commit adds a checkout and a backend and frontend build, about
     0.3 GB of files and more in images, and nothing else removes them. Only the
     commit being run is kept: a run builds everything it needs from the
-    instance's commit (docs/design.md, D13), so an older commit's copies are
+    instance's commit (docs/design.md, "Which commit it runs"), so an older commit's copies are
     used only by a rollback, which rebuilds them. Run directories are kept; they
     are the record of past runs, and small.
     """

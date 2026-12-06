@@ -1,7 +1,6 @@
 # Setup
 
-Installing the lab, in order. The reasoning is in [`design.md`](design.md),
-D12–D14 and D17.
+Installing the lab, in order. The reasoning is in [`design.md`](design.md).
 
 ```text
   1. Accounts          Cloudflare zone, API token, AWS profile      once
