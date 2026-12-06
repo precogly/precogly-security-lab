@@ -27,8 +27,9 @@ D12–D14 and D17.
 1. Register the domain at Cloudflare. The lab's names are `<name>.benchshed.com`.
 2. Create the Zero Trust organization. The Free plan covers 50 users.
 3. Create an account API token with these permissions:
-   - account-wide: **Cloudflare One Connector: cloudflared** Write and **Access:
-     Apps and Policies** Write;
+   - account-wide: **Cloudflare One Connector: cloudflared** Write, **Access:
+     Apps and Policies** Write, and **Access: Organizations, Identity
+     Providers, and Groups** Write, for the PIN login method;
    - zone `benchshed.com` only: **DNS** Edit and **Zone** Read.
 4. Store the token: `envchain --set terraform-lab CLOUDFLARE_API_TOKEN`.
 

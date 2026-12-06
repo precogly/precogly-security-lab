@@ -1,6 +1,10 @@
 # Every rule, one resource each, grouped by the group it attaches to, written
 # out rather than looped so each group's whole reach can be read in one place.
 #
+# NOTE: a rule's description may hold only a-z, A-Z, 0-9, spaces and
+# ._-:/()#,@[]+=&;{}!$*. EC2 rejects anything else, apostrophes included, and
+# only at apply; `terraform validate` and `plan` pass.
+#
 # Deliberately absent:
 #
 # - A rule for DNS. "You cannot filter traffic to or from the Amazon DNS server
@@ -35,7 +39,7 @@ resource "aws_vpc_security_group_ingress_rule" "precogly_from_findings" {
   ip_protocol                  = "tcp"
   from_port                    = 443
   to_port                      = 443
-  description                  = "cloudflared forwards people's requests to Caddy"
+  description                  = "cloudflared forwards requests from people to Caddy"
 }
 
 resource "aws_vpc_security_group_egress_rule" "precogly_https" {
@@ -131,7 +135,7 @@ resource "aws_vpc_security_group_egress_rule" "findings_https" {
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
-  description       = "The instance, cloudflared's package repository, Secrets Manager, SSM"
+  description       = "The instance, the cloudflared package repository, Secrets Manager, SSM"
 }
 
 resource "aws_vpc_security_group_egress_rule" "findings_http" {
