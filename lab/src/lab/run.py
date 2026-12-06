@@ -13,8 +13,9 @@ from importlib.resources import files
 from pathlib import Path
 
 import lab
-from lab import inputs
+from lab import inputs, store, trivy
 from lab.command import (
+    CommandError,
     CommandRunner,
     CommandTimeout,
     aws,
@@ -31,6 +32,8 @@ from lab.target import Target
 REGION = "us-east-1"
 # Run directories, inputs, reports and logs, on the scanner box.
 ROOT = Path("/var/lib/lab")
+# What a dry run reads in place of a Trivy report.
+_EMPTY_TRIVY = '{"SchemaVersion": 2, "Results": []}'
 
 
 class Status(StrEnum):
@@ -41,6 +44,10 @@ class Status(StrEnum):
     # The run was stopped (`lab run --remote --stop`) while this job ran. Its
     # report is partial.
     STOPPED = "stopped"
+    # The report is on the scanner box, but the report did not parse or the
+    # upload failed. The upload is one transaction, so no row from it is in
+    # the findings store.
+    NOT_STORED = "not_stored"
 
 
 class Stopped(Exception):
@@ -77,8 +84,11 @@ class Outcome:
     # The container's exit code, recorded only: scanners exit non-zero when
     # they find something, so success is judged by the report.
     exit_code: int | None
-    # Where the job's report is, on the machine that ran it; None unless OK.
+    # Where the job's report is, on the machine that ran it; None unless OK or
+    # NOT_STORED.
     report: str | None
+    # Findings the store took from the report; None for a job with no parser.
+    stored: int | None
     error: str | None
 
 
@@ -235,6 +245,29 @@ def execute(
             else:
                 report_path = str(report)
 
+        stored: int | None = None
+        if status is Status.OK and job.findings is not None:
+            scan = store.Scan(
+                run_id=rid,
+                job=job.name,
+                precogly_sha=sha,
+                tool=job.image,
+                started=started.isoformat(),
+                finished=clock().isoformat(),
+            )
+            try:
+                # A dry run reads a report with no findings: the job that
+                # would have written one was not run.
+                text = fs.read_text(runner, out_dir / job.report, assume=_EMPTY_TRIVY)
+                findings = trivy.parse(text)
+                conn = store.connection(runner, region)
+                runner.run(store.upload(conn, store.script(scan, findings)))
+            except (CommandError, trivy.ReportError) as err:
+                status = Status.NOT_STORED
+                error = f"report kept at {report_path}; not stored: {err}"
+            else:
+                stored = len(findings)
+
         outcome = Outcome(
             job=job.name,
             image=job.image,
@@ -246,6 +279,7 @@ def execute(
             status=status,
             exit_code=exit_code,
             report=report_path,
+            stored=stored,
             error=error,
         )
         meta = json.dumps(asdict(outcome), indent=2) + "\n"
@@ -258,6 +292,7 @@ def execute(
                 job=job.name,
                 status=str(status),
                 report=report_path,
+                stored=stored,
                 error=error,
             )
         )

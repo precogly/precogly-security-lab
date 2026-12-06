@@ -19,8 +19,9 @@ is Cloudflare's, so `lab run` refuses to start there.
 
 A run's files land in `/var/lib/lab/runs/<run-id>/<job>/` on the scanner box:
 the report, the container's `job.log`, and `meta.json` with the status, exit
-code and the report's path. Nothing copies them off the box yet; until the
-findings store exists, read them with `ssh scanner`.
+code, the report's path and how many findings were stored. A job with a
+`findings` parser also writes its findings to the store on the findings box,
+in one transaction; the others' reports stay on the box only.
 
 ## Adding a job
 
@@ -38,10 +39,12 @@ timeout   = "30m"                              # optional; default 1h
 # assets  = "harness"                          # lab/src/lab/<name>, mounted at /job
 # secrets = ["anthropic-api-key"]              # from precogly-seclab/jobs/ in Secrets Manager
 # scans_image = "precogly-backend"             # labels image findings with the commit
+# findings = "trivy"                           # parse the report into the findings store
 ```
 
-The report is SARIF for code findings, CycloneDX for image findings (SARIF loses
-which package), or a tool's own format such as ZAP's JSON. Check the job loads with
+The report is SARIF for code findings, Trivy's JSON for image findings (SARIF loses
+which package; CycloneDX loses Trivy's severity), or a tool's own format such as
+ZAP's JSON. Only `trivy` has a parser so far. Check the job loads with
 `lab jobs`, and see exactly what it would run with `lab run <job> --dry-run`.
 
 ## How it is built

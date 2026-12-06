@@ -21,6 +21,16 @@ class Input(StrEnum):
     STACK = "precogly-stack"
 
 
+class Findings(StrEnum):
+    """A parser that turns a job's report into rows in the findings store.
+
+    Named in the job rather than detected from the report, so a dry run, which
+    has no report, still shows the upload.
+    """
+
+    TRIVY = "trivy"
+
+
 # Images built from Input.IMAGES, usable as a job's image with "@".
 BUILT_IMAGES = frozenset({"precogly-backend", "precogly-frontend"})
 
@@ -58,9 +68,9 @@ _FIELDS = frozenset(
         "timeout",
         "out_mount",
         "entrypoint",
+        "findings",
     }
 )
-# No parser name: a report's format is detected from the report itself.
 _REQUIRED = frozenset({"name", "image", "command", "report"})
 
 
@@ -86,6 +96,8 @@ class Job:
     out_mount: str
     # Override an image's ENTRYPOINT when an asset wrapper must orchestrate it.
     entrypoint: str | None = None
+    # The parser for the findings store; None keeps the report on the box only.
+    findings: Findings | None = None
 
     @property
     def built_image(self) -> str | None:
@@ -175,6 +187,10 @@ def _parse(raw: dict[str, Any], stem: str) -> Job:
         if Input.IMAGES not in inputs:
             raise JobError(f"scans_image needs {Input.IMAGES!s} in inputs")
 
+    findings = raw.get("findings")
+    if findings is not None:
+        findings = _enum(Findings, findings, "findings parser")
+
     secrets = tuple(_strings(raw, "secrets", []))
     for secret in secrets:
         if not _SECRET_NAME.fullmatch(secret):
@@ -194,6 +210,7 @@ def _parse(raw: dict[str, Any], stem: str) -> Job:
         timeout_seconds=_duration(raw.get("timeout", DEFAULT_TIMEOUT)),
         out_mount=str(mount),
         entrypoint=entrypoint,
+        findings=findings,
     )
 
 

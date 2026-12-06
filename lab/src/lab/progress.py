@@ -37,10 +37,15 @@ def _elapsed(start: datetime, end: datetime) -> str:
 
 
 def result(item: Event) -> tuple[bool, str]:
-    """Whether a finished job succeeded, and its line: `ok · findings.sarif`."""
+    """Whether a finished job succeeded, and its line:
+    `ok · report.json · 898 stored`."""
     if item.get("status") == "ok":
-        report = item.get("report")
-        return True, f"ok · {report.rsplit('/', 1)[-1]}" if report else "ok"
+        parts = ["ok"]
+        if report := item.get("report"):
+            parts.append(report.rsplit("/", 1)[-1])
+        if (stored := item.get("stored")) is not None:
+            parts.append(f"{stored} stored")
+        return True, " · ".join(parts)
     first_line = (item.get("error") or "").strip().splitlines()[:1]
     return False, " · ".join([str(item.get("status")), *first_line])
 
