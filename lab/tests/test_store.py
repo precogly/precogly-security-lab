@@ -15,11 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from lab.store import Scan, script
+from lab import zap
+from lab.store import Scan, app_script, script
 from lab.trivy import parse
 
 CONTAINER = os.environ.get("FINDINGS_TEST_DB")
 FIXTURE = Path(__file__).parent / "fixtures" / "trivy-backend.json"
+ZAP_FIXTURE = Path(__file__).parent / "fixtures" / "zap-baseline.json"
 
 pytestmark = pytest.mark.skipif(not CONTAINER, reason="FINDINGS_TEST_DB is not set")
 
@@ -79,3 +81,31 @@ def test_a_report_round_trips_through_the_store() -> None:
     title, refs = back.rstrip("\n").split("|", 1)
     assert title == 'comma, "quote"'
     assert refs == '{"a,b","{braces}","say \\"hi\\"","back\\\\slash","NULL",""}'
+
+
+def test_a_zap_report_round_trips_through_the_store() -> None:
+    run_id = "test-zap-round-trip"
+    findings = zap.parse(ZAP_FIXTURE.read_text())
+    scan = Scan(
+        run_id,
+        "zap-baseline",
+        "27d8ae2",
+        "zap",
+        "2026-12-06T22:06:06Z",
+        "2026-12-06T22:08:18Z",
+    )
+
+    psql(
+        f"DELETE FROM app_finding WHERE run_id = '{run_id}';"
+        f"DELETE FROM scan WHERE run_id = '{run_id}';"
+    )
+    psql("SET ROLE lab_writer;\n" + app_script(scan, findings))
+
+    rows = psql(
+        "SELECT key, severity, cardinality(urls) FROM app_finding "
+        f"WHERE run_id = '{run_id}' ORDER BY key"
+    ).splitlines()
+    assert len(rows) == len(findings) == 15
+    # The informational level, new with this table, is accepted.
+    assert "10109|info|3" in rows
+    assert "10055-4|medium|3" in rows

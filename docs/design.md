@@ -775,8 +775,10 @@ prunes.
    ZAP's SARIF report key by plugin id and merge them. Severity stays out of
    the identity, as it does in GitLab, so a rule whose risk changes between
    ZAP versions updates its finding rather than showing one gone and one new.
-   That `alertRef` stays the same across ZAP versions is not yet checked; the
-   job pins ZAP 2.17.0, so it matters only at an upgrade.
+   ZAP's rules set each `alertRef` by hand in their source, and the CSP rule's
+   rewrite onto a new parser in September 2026 (zap-extensions `c5b83e9`) kept
+   every alert on its ref: the wildcard directive stayed `-4`, `script-src`
+   with `unsafe-inline` `-5`.
 4. **A partial fix shows in the URL count.** A finding is gone only when no URL
    raises it, which is right for these alerts: a header is set once, in Caddy
    or Django, and a URL still failing means the problem is still there. So that

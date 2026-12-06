@@ -1,8 +1,9 @@
 """The findings store: Postgres on the findings box, written to with psql.
 
-One job's report becomes one `scan` row and either one `finding` row per
-(vulnerability, package) or one `code_finding` row per rule matched in
-Precogly's repository. They go in a single transaction: the store holds a
+One job's report becomes one `scan` row and one of: a `finding` row per
+(vulnerability, package), a `code_finding` row per rule matched in Precogly's
+repository, or an `app_finding` row per alert raised against the running
+Precogly. They go in a single transaction: the store holds a
 report whole or not at all. The tables are created by the findings box's first boot
 (terraform/findings-schema.sql); this module only inserts.
 
@@ -20,6 +21,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from lab.app_finding import AppFinding
 from lab.code import CodeFinding
 from lab.command import Command, CommandRunner, Effect, aws
 from lab.trivy import Finding
@@ -40,6 +42,10 @@ _FINDING_COLUMNS = (
 _CODE_COLUMNS = (
     "run_id, job, key, rule, path, start_line, end_line, severity, message, "
     "title, code, cwe, owasp, refs"
+)
+_APP_COLUMNS = (
+    "run_id, job, key, rule, title, severity, confidence, description, solution, "
+    "other_info, urls, param, evidence, cwe, refs"
 )
 
 
@@ -131,6 +137,36 @@ def code_script(scan: Scan, findings: Sequence[CodeFinding]) -> str:
                 f.code,
                 _array(f.cwe),
                 _array(f.owasp),
+                _array(f.refs),
+            )
+            for f in findings
+        ],
+    )
+    return out.getvalue()
+
+
+def app_script(scan: Scan, findings: Sequence[AppFinding]) -> str:
+    """The psql input that stores one scan and its app findings."""
+    out = _scan(scan)
+    out.write(f"COPY app_finding ({_APP_COLUMNS}) FROM STDIN WITH (FORMAT csv);\n")
+    _rows(
+        out,
+        [
+            (
+                scan.run_id,
+                scan.job,
+                f.key,
+                f.rule,
+                f.title,
+                f.severity,
+                f.confidence,
+                f.description,
+                f.solution,
+                f.other_info,
+                _array(f.urls),
+                f.param,
+                f.evidence,
+                _array(f.cwe),
                 _array(f.refs),
             )
             for f in findings
