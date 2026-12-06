@@ -1,5 +1,6 @@
 // The counts above the table. A severity tile filters to that severity; the
-// fix, new and gone tiles switch their own filter or view.
+// fix, new and gone tiles switch their own filter or view. Code findings have no
+// fix version, so a code run passes no `fix` and gets no fix tile.
 
 import type { ReactNode } from "react";
 import { SEVERITIES, type Severity } from "../../shared/types.ts";
@@ -45,9 +46,7 @@ export function SummaryTiles({
   bySeverity,
   severities,
   onSeverity,
-  fixable,
-  fixOnly,
-  onFix,
+  fix,
   newCount,
   newOnly,
   onNew,
@@ -58,9 +57,7 @@ export function SummaryTiles({
   bySeverity: Record<Severity, number>;
   severities: ReadonlySet<Severity>;
   onSeverity: (s: Severity) => void;
-  fixable: number;
-  fixOnly: boolean;
-  onFix: () => void;
+  fix?: { count: number; only: boolean; onToggle: () => void };
   /** Null when the run has no earlier run to compare with. */
   newCount: number | null;
   newOnly: boolean;
@@ -70,7 +67,7 @@ export function SummaryTiles({
   onGone: () => void;
 }) {
   return (
-    <div className="grid grid-cols-4 gap-2.5 lg:grid-cols-8">
+    <div className={cn("grid grid-cols-4 gap-2.5", fix ? "lg:grid-cols-8" : "lg:grid-cols-7")}>
       {SEVERITIES.map((s) => (
         <Tile
           key={s}
@@ -81,7 +78,9 @@ export function SummaryTiles({
           onClick={() => onSeverity(s)}
         />
       ))}
-      <Tile label="Fix available" count={fixable} accent="bg-emerald-500" active={fixOnly} onClick={onFix} />
+      {fix && (
+        <Tile label="Fix available" count={fix.count} accent="bg-emerald-500" active={fix.only} onClick={fix.onToggle} />
+      )}
       <Tile
         label="New since last run"
         count={newCount ?? "–"}

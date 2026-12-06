@@ -29,7 +29,12 @@ export async function listScans(db: pg.Pool): Promise<Scan[]> {
              'medium',   count(*) FILTER (WHERE f.severity = 'medium'),
              'low',      count(*) FILTER (WHERE f.severity = 'low'),
              'unknown',  count(*) FILTER (WHERE f.severity = 'unknown')
-           ) AS "bySeverity"
+           ) AS "bySeverity",
+           -- The store does not record a job's parser, so a job is a code job
+           -- once any of its runs has stored a code finding. A code job whose
+           -- runs found nothing reads as a package job and shows an empty table.
+           CASE WHEN EXISTS (SELECT 1 FROM code_finding c WHERE c.job = s.job)
+                THEN 'code' ELSE 'package' END AS kind
       FROM scan s
       -- A job stores package findings or code findings, never both.
       LEFT JOIN (SELECT run_id, job, severity FROM finding

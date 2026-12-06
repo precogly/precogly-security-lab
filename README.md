@@ -90,20 +90,23 @@ when.
 
 ## Reading the findings
 
-The findings app lists runs on the left, newest first. For a run it shows:
+The findings app has a tab per job, and each opens on the job's latest run; the
+picker beside the job's name lists earlier runs. The URL names the job and run,
+so a link opens the same view. For a run it shows:
 
 | part | what it shows |
 |---|---|
 | severity tiles | counts per severity; click one to filter |
-| fix available | findings whose package has a fixed version |
+| fix available | package jobs: findings whose package has a fixed version |
 | new and gone | findings missing from the job's previous run, and the previous run's findings missing from this one |
-| Base image, Dockerfile, Dependencies | which image layer added the package: the base image's, an OS package from Precogly's Dockerfile, or a language package from its lockfile |
-| table | sortable; search covers package, CVE and title; CSV exports what is filtered |
-| a row | the advisory, CVSS with its vector and source, CWE, and references |
+| Base image, Dockerfile, Dependencies | package jobs: which image layer added the package: the base image's, an OS package from Precogly's Dockerfile, or a language package from its lockfile |
+| table | sortable; CSV exports what is filtered. Package jobs list package and CVE; code jobs (`semgrep`, `trivy-config`) list rule, file and line, and message |
+| a row | for a package, the advisory, CVSS with its vector and source, CWE and references; for code, the matched code linked to GitHub at the run's commit, CWE, OWASP and references |
 
 A finding is the same across runs when its vulnerability and its package (the
 purl without its version) match, so upgrading a package that keeps a CVE open
-leaves one finding rather than one gone and one new.
+leaves one finding rather than one gone and one new. A code finding is the same
+when its rule, file and matched code match, wherever the lines moved.
 
 ## The scans
 

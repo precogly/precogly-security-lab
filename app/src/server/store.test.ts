@@ -114,5 +114,6 @@ test("a whole-file code finding has no lines", { skip }, async () => {
 test("a code run's scan counts its code findings", { skip }, async () => {
   const scan = (await listScans(db!)).find((s) => s.runId === SEMGREP)!;
   assert.equal(scan.findingCount, 3);
+  assert.equal(scan.kind, "code");
   assert.equal(scan.bySeverity.high, 1);
 });

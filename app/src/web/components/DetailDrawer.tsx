@@ -15,7 +15,7 @@ import { SeverityBadge } from "./SeverityBadge";
 
 type Row = Finding & Partial<Pick<RunFinding, "isNew" | "firstSeen">>;
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+export function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="rounded-md border bg-muted/40 px-3 py-2.5">
       <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -26,7 +26,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+export function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="mt-5">
       <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -37,7 +37,7 @@ function Section({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
-function Link({ href, children }: { href: string; children: React.ReactNode }) {
+export function Link({ href, children }: { href: string; children: React.ReactNode }) {
   if (!isWebUrl(href)) return <span className="break-all text-muted-foreground">{children}</span>;
   return (
     <a
