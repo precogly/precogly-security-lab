@@ -259,7 +259,14 @@ def execute(
                 # A dry run reads a report with no findings: the job that
                 # would have written one was not run.
                 text = fs.read_text(runner, out_dir / job.report, assume=_EMPTY_TRIVY)
-                findings = trivy.parse(text)
+                base_layers = None
+                if job.scans_image is not None:
+                    path = inputs.base_layers_path(
+                        prepared[Input.IMAGES], job.scans_image
+                    )
+                    listed = fs.read_text(runner, path, assume="[]")
+                    base_layers = frozenset(json.loads(listed))
+                findings = trivy.parse(text, base_layers)
                 conn = store.connection(runner, region)
                 runner.run(store.upload(conn, store.script(scan, findings)))
             except (CommandError, trivy.ReportError) as err:

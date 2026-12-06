@@ -22,6 +22,7 @@ from lab.command import (
     LiveRunner,
 )
 from lab.events import VERSION, EventLog, event, lab_commit
+from lab.inputs import InputError
 from lab.job import Job, JobError, load_jobs
 from lab.progress import Display
 from lab.remote import RemoteError
@@ -250,7 +251,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"lab: {STOPPED_MESSAGE}", file=sys.stderr)
         # 128 + SIGTERM, as a shell reports a process SIGTERM ended.
         return 143
-    except (JobError, TargetError, CommandError, RemoteError) as err:
+    except (JobError, TargetError, CommandError, RemoteError, InputError) as err:
         print(f"lab: {err}", file=sys.stderr)
         return 1
     return 0

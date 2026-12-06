@@ -47,3 +47,28 @@ def test_rejects_a_finding_with_no_purl() -> None:
     del report["Results"][0]["Vulnerabilities"][0]["PkgIdentifier"]["PURL"]
     with pytest.raises(ReportError, match="has no purl"):
         parse(json.dumps(report))
+
+
+# The fixture's packages sit in two layers: Debian's, and the layer the Python
+# image installs Python in. Treating only Debian's as the base stands in for an
+# image whose own Dockerfile added the second.
+DEBIAN_LAYER = "sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698"
+
+
+def test_a_finding_outside_the_base_layers_is_precoglys() -> None:
+    findings = parse(FIXTURE.read_text(), frozenset({DEBIAN_LAYER}))
+    origin = {f.package: f.origin for f in findings}
+    assert origin["tar"] == "base"
+    assert origin["libncursesw6"] == "dockerfile"
+    assert origin["pip"] == "dependency"
+
+
+def test_without_base_layers_there_is_no_origin() -> None:
+    assert {f.origin for f in parse(FIXTURE.read_text())} == {None}
+
+
+def test_a_finding_with_no_layer_is_refused_when_origins_are_wanted() -> None:
+    report = json.loads(FIXTURE.read_text())
+    del report["Results"][0]["Vulnerabilities"][0]["Layer"]
+    with pytest.raises(ReportError, match="no layer"):
+        parse(json.dumps(report), frozenset({DEBIAN_LAYER}))

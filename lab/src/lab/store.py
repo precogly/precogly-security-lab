@@ -33,7 +33,7 @@ _SCAN_COLUMNS = "run_id, job, precogly_sha, tool, started, finished"
 _FINDING_COLUMNS = (
     "run_id, job, vulnerability, purl, package, version, severity, severity_source, "
     "status, fixed_version, title, description, cvss_score, cvss_vector, "
-    "cvss_source, cwe, published, primary_url, refs"
+    "cvss_source, cwe, published, primary_url, refs, origin"
 )
 
 
@@ -110,6 +110,7 @@ def script(scan: Scan, findings: Sequence[Finding]) -> str:
                 f.published,
                 f.primary_url,
                 _array(f.refs),
+                f.origin,
             )
             for f in findings
         ],

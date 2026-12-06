@@ -10,11 +10,18 @@ commit and reused by later runs of the same commit.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from lab.command import CommandRunner, docker, fs, git
 from lab.container import built_image_ref
+from lab.dockerfile import DockerfileError, base_image
 from lab.job import Input
+
+
+class InputError(RuntimeError):
+    """An input that cannot be prepared as it stands."""
+
 
 # Built the way Precogly's AWS guide builds them in its compose file: the
 # backend from the repository root with backend/Dockerfile, the frontend from
@@ -89,7 +96,40 @@ def prepare(
             tar = images / f"{name.removeprefix('precogly-')}.tar"
             if Input.IMAGES in wanted and not tar.exists():
                 runner.run(docker.save(ref, tar))
+            layers = base_layers_path(images, name)
+            if Input.IMAGES in wanted and not layers.exists():
+                found = _base_layers(runner, source / dockerfile, ref)
+                runner.run(fs.write_text(layers, json.dumps(found)))
         if Input.IMAGES in wanted:
             paths[Input.IMAGES] = images
 
     return paths
+
+
+def base_layers_path(images: Path, name: str) -> Path:
+    """Where `prepare` records the base image's layers for one built image."""
+    return images / f"{name.removeprefix('precogly-')}.base-layers.json"
+
+
+def _base_layers(runner: CommandRunner, dockerfile: Path, ref: str) -> list[str]:
+    """The diff IDs of the layers `ref` took from its Dockerfile's base image.
+
+    Read while the base is still the image the build used: Docker keeps the
+    tag the build pulled. A later pull of the same tag moves it to other
+    layers, so the base's layers are checked against the built image's own,
+    which start with them.
+    """
+    text = fs.read_text(runner, dockerfile, assume="FROM scratch AS prod\n")
+    try:
+        base = base_image(text, "prod")
+    except DockerfileError as err:
+        raise InputError(f"{dockerfile}: {err}") from err
+    from_base = json.loads(runner.run(docker.image_layers(base)).stdout)
+    built = json.loads(runner.run(docker.image_layers(ref)).stdout)
+    if built[: len(from_base)] != from_base:
+        raise InputError(
+            f"{ref} does not start with {base}'s layers, so {base} has been "
+            f"pulled again since the build; remove {ref} and run again to rebuild it"
+        )
+    layers: list[str] = from_base
+    return layers
