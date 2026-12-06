@@ -1,0 +1,10 @@
+{
+  "venvPath": "lab",
+  "venv": ".venv",
+  "executionEnvironments": [
+    { "root": "lab/src" },
+    { "root": "lab/tests", "extraPaths": ["lab/src"] }
+  ],
+  "exclude": ["**/node_modules", "**/.venv", "tmp", "app"],
+  "ignore": ["lab/src/lab/harness/schemathesis", "lab/src/lab/stacks/precogly"]
+}
