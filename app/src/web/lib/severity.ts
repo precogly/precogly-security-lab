@@ -25,3 +25,12 @@ export const SEVERITY_DOT: Record<Severity, string> = {
 export function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+
+/** Solid fills, for bars and tile accents. */
+export const SEVERITY_BG: Record<Severity, string> = {
+  critical: "bg-red-600",
+  high: "bg-orange-500",
+  medium: "bg-amber-500",
+  low: "bg-blue-500",
+  unknown: "bg-zinc-400",
+};
