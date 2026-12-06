@@ -8,6 +8,7 @@ import type { RunCodeFinding, RunCodeFindings, Scan, Severity } from "../../shar
 import { CodeDetailDrawer } from "@/components/CodeDetailDrawer";
 import { CodeFindingsTable, type CodeRow } from "@/components/CodeFindingsTable";
 import { Comparison } from "@/components/RunHeader";
+import { WithDetail } from "@/components/DetailPanel";
 import { SummaryTiles } from "@/components/SummaryTiles";
 import { TopTen } from "@/components/charts/TopTen";
 import { Button } from "@/components/ui/button";
@@ -105,36 +106,38 @@ export function CodeRun({
   return (
     <>
       <Comparison previous={run?.previous} />
-      <SummaryTiles
-        bySeverity={bySeverity}
-        severities={filters.severities}
-        onSeverity={toggleSeverity}
-        newCount={compared ? all.filter((f) => f.isNew).length : null}
-        newOnly={filters.onlyNew}
-        onNew={() => setFilters((f) => ({ ...f, onlyNew: !f.onlyNew }))}
-        goneCount={compared ? run.gone.length : null}
-        showGone={showGone}
-        onGone={() => setShowGone((g) => !g)}
-      />
+      <div className="2xl:grid 2xl:grid-cols-2 2xl:items-start 2xl:gap-4">
+        <SummaryTiles
+          bySeverity={bySeverity}
+          severities={filters.severities}
+          onSeverity={toggleSeverity}
+          newCount={compared ? all.filter((f) => f.isNew).length : null}
+          newOnly={filters.onlyNew}
+          onNew={() => setFilters((f) => ({ ...f, onlyNew: !f.onlyNew }))}
+          goneCount={compared ? run.gone.length : null}
+          showGone={showGone}
+          onGone={() => setShowGone((g) => !g)}
+        />
 
-      {run && (
-        <div className="mt-4">
-          <TopTen
-            title={rank === "cwe" ? "Weaknesses (CWE) with the most findings" : "OWASP categories with the most findings"}
-            series={["Findings"]}
-            rows={topWeaknesses}
-            action={
-              <button
-                type="button"
-                className="ml-auto text-xs text-primary hover:underline"
-                onClick={() => setRank((r) => (r === "cwe" ? "owasp" : "cwe"))}
-              >
-                By {rank === "cwe" ? "OWASP category" : "CWE"}
-              </button>
-            }
-          />
-        </div>
-      )}
+        {run && (
+          <div className="mt-4 2xl:mt-0">
+            <TopTen
+              title={rank === "cwe" ? "Weaknesses (CWE) with the most findings" : "OWASP categories with the most findings"}
+              series={["Findings"]}
+              rows={topWeaknesses}
+              action={
+                <button
+                  type="button"
+                  className="ml-auto text-xs text-primary hover:underline"
+                  onClick={() => setRank((r) => (r === "cwe" ? "owasp" : "cwe"))}
+                >
+                  By {rank === "cwe" ? "OWASP category" : "CWE"}
+                </button>
+              }
+            />
+          </div>
+        )}
+      </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <div className="relative ml-auto w-72">
@@ -156,36 +159,45 @@ export function CodeRun({
         </Button>
       </div>
 
-      <div className="mt-4 rounded-lg border bg-card">
-        {!run ? (
-          <p className="p-6 text-sm text-muted-foreground">Loading…</p>
-        ) : showGone ? (
-          <CodeFindingsTable
-            findings={run.gone}
-            onSelect={setSelected}
-            empty="Nothing from the previous run is gone."
-            showTool={several}
-          />
-        ) : (
-          <CodeFindingsTable
-            findings={shown}
-            onSelect={setSelected}
-            empty={all.length === 0 ? "This run found nothing." : "No findings match these filters."}
-            sort={sort}
-            onSort={setSort}
-            showTool={several}
-          />
-        )}
-      </div>
-      {run && !showGone && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {shown.length} of {all.length} findings
-        </p>
-      )}
-      <CodeDetailDrawer
+      <WithDetail
+        open={selected !== null}
+        table={
+          <>
+            <div className="rounded-lg border bg-card">
+              {!run ? (
+                <p className="p-6 text-sm text-muted-foreground">Loading…</p>
+              ) : showGone ? (
+                <CodeFindingsTable
+                  findings={run.gone}
+                  onSelect={setSelected}
+                  selected={selected}
+                  empty="Nothing from the previous run is gone."
+                  showTool={several}
+                />
+              ) : (
+                <CodeFindingsTable
+                  findings={shown}
+                  onSelect={setSelected}
+                  selected={selected}
+                  empty={all.length === 0 ? "This run found nothing." : "No findings match these filters."}
+                  sort={sort}
+                  onSort={setSort}
+                  showTool={several}
+                />
+              )}
+            </div>
+            {run && !showGone && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {shown.length} of {all.length} findings
+              </p>
+            )}
+          </>
+        }
+        detail={<CodeDetailDrawer
         finding={selected}
         precoglySha={scans.find((s) => titleOf(s.job) === selected?.tool)?.precoglySha ?? scans[0]!.precoglySha}
         onClose={() => setSelected(null)}
+      />}
       />
     </>
   );

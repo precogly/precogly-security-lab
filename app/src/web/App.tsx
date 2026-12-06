@@ -168,7 +168,7 @@ export function App() {
         />
       )}
       {error && <div className="border-b bg-destructive/10 px-8 py-2 font-mono text-xs text-destructive">{error}</div>}
-      <main className="mx-auto max-w-7xl px-8 py-6">
+      <main className="mx-auto max-w-[120rem] px-8 py-6">
         {scans?.length === 0 && <p className="text-sm text-muted-foreground">No runs in the store yet.</p>}
         {section && (
           <>

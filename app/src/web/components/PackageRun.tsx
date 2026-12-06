@@ -8,6 +8,7 @@ import { originOf, type Origin, type RunFinding, type RunFindings, type Scan, ty
 import { DetailDrawer } from "@/components/DetailDrawer";
 import { FindingsTable, type Row } from "@/components/FindingsTable";
 import { Comparison } from "@/components/RunHeader";
+import { WithDetail } from "@/components/DetailPanel";
 import { SummaryTiles } from "@/components/SummaryTiles";
 import { TopTen } from "@/components/charts/TopTen";
 import { Button } from "@/components/ui/button";
@@ -119,33 +120,35 @@ export function PackageRun({
   return (
     <>
       <Comparison previous={run?.previous} />
-      <SummaryTiles
-        bySeverity={bySeverity}
-        severities={filters.severities}
-        onSeverity={toggleSeverity}
-        fix={{
-          count: inScope.filter(hasFix).length,
-          only: filters.fix === "available",
-          onToggle: () => setFilters((f) => ({ ...f, fix: f.fix === "available" ? "all" : "available" })),
-        }}
-        newCount={newCount}
-        newOnly={filters.onlyNew}
-        onNew={() => setFilters((f) => ({ ...f, onlyNew: !f.onlyNew }))}
-        goneCount={compared ? run.gone.length : null}
-        showGone={showGone}
-        onGone={() => setShowGone((g) => !g)}
-      />
+      <div className="2xl:grid 2xl:grid-cols-2 2xl:items-start 2xl:gap-4">
+        <SummaryTiles
+          bySeverity={bySeverity}
+          severities={filters.severities}
+          onSeverity={toggleSeverity}
+          fix={{
+            count: inScope.filter(hasFix).length,
+            only: filters.fix === "available",
+            onToggle: () => setFilters((f) => ({ ...f, fix: f.fix === "available" ? "all" : "available" })),
+          }}
+          newCount={newCount}
+          newOnly={filters.onlyNew}
+          onNew={() => setFilters((f) => ({ ...f, onlyNew: !f.onlyNew }))}
+          goneCount={compared ? run.gone.length : null}
+          showGone={showGone}
+          onGone={() => setShowGone((g) => !g)}
+        />
 
-      {run && (
-        <div className="mt-4">
-          <TopTen
-            title="Packages with the most findings"
-            series={["Fix available", "No fix"]}
-            rows={topPackages}
-            mono
-          />
-        </div>
-      )}
+        {run && (
+          <div className="mt-4 2xl:mt-0">
+            <TopTen
+              title="Packages with the most findings"
+              series={["Fix available", "No fix"]}
+              rows={topPackages}
+              mono
+            />
+          </div>
+        )}
+      </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <Tabs value={filters.scope} onValueChange={(v) => setFilters((f) => ({ ...f, scope: v as Scope }))}>
@@ -175,33 +178,42 @@ export function PackageRun({
         </Button>
       </div>
 
-      <div className="mt-4 rounded-lg border bg-card">
-        {!run ? (
-          <p className="p-6 text-sm text-muted-foreground">Loading…</p>
-        ) : showGone ? (
-          <FindingsTable
-            findings={run.gone}
-            onSelect={setSelected}
-            empty="Nothing from the previous run is gone."
-            showTool={several}
-          />
-        ) : (
-          <FindingsTable
-            findings={shown}
-            onSelect={setSelected}
-            empty={all.length === 0 ? "This run found nothing." : "No findings match these filters."}
-            sort={sort}
-            onSort={setSort}
-            showTool={several}
-          />
-        )}
-      </div>
-      {run && !showGone && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {shown.length} of {all.length} findings
-        </p>
-      )}
-      <DetailDrawer finding={selected} onClose={() => setSelected(null)} />
+      <WithDetail
+        open={selected !== null}
+        table={
+          <>
+            <div className="rounded-lg border bg-card">
+              {!run ? (
+                <p className="p-6 text-sm text-muted-foreground">Loading…</p>
+              ) : showGone ? (
+                <FindingsTable
+                  findings={run.gone}
+                  onSelect={setSelected}
+                  selected={selected}
+                  empty="Nothing from the previous run is gone."
+                  showTool={several}
+                />
+              ) : (
+                <FindingsTable
+                  findings={shown}
+                  onSelect={setSelected}
+                  selected={selected}
+                  empty={all.length === 0 ? "This run found nothing." : "No findings match these filters."}
+                  sort={sort}
+                  onSort={setSort}
+                  showTool={several}
+                />
+              )}
+            </div>
+            {run && !showGone && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {shown.length} of {all.length} findings
+              </p>
+            )}
+          </>
+        }
+        detail={<DetailDrawer finding={selected} onClose={() => setSelected(null)} />}
+      />
     </>
   );
 }

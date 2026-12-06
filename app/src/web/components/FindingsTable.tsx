@@ -73,6 +73,7 @@ export function FindingsTable({
   sort,
   onSort,
   showTool = false,
+  selected = null,
 }: {
   findings: Row[];
   onSelect: (f: Row) => void;
@@ -80,6 +81,8 @@ export function FindingsTable({
   sort?: Sort;
   onSort?: (s: Sort) => void;
   showTool?: boolean;
+  /** The row whose detail is open, marked so it can be found again. */
+  selected?: Row | null;
 }) {
   if (findings.length === 0) {
     return <div className="p-12 text-center text-sm text-muted-foreground">{empty}</div>;
@@ -104,7 +107,8 @@ export function FindingsTable({
         {findings.map((f) => (
           <TableRow
             key={`${f.tool ?? ""}:${f.vulnerability}:${f.purl}`}
-            className="cursor-pointer"
+            className={cn("cursor-pointer", f === selected && "bg-accent hover:bg-accent")}
+            aria-selected={f === selected}
             tabIndex={0}
             onClick={() => onSelect(f)}
             onKeyDown={(e) => {

@@ -836,6 +836,14 @@ is in `app/`.
    under a thousand rows, so the API sends them all and the browser filters.
    References render as links only for http and https, since they come from
    scanner reports.
+
+   The page widens to 1920 px. From 1536 px up, a finding's detail opens in a
+   column beside the table rather than a dialog over it, so the list stays in
+   view while it is read and the next row is one click away, as GitHub's code
+   scanning and Linear's issue lists do; the selected row stays marked. At the
+   same width the severity tiles and the top ten share a row, so the table
+   starts higher. Below 1536 px the layout is the narrow one. Rejected: a
+   sidebar of filters, which would repeat the tiles, chips and origin tabs.
 7. **Charts,** above the table. Chosen from a
    survey of GitHub's security overview, GitLab's security dashboard,
    Dependency-Track, DefectDojo, Snyk, SonarQube, Semgrep's platform and

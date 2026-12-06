@@ -20,7 +20,7 @@ export function RequestStatus({
   const done = request.status === "finished" || request.status === "failed";
   return (
     <div className="border-b bg-muted/50 px-8 py-2 text-sm">
-      <div className="mx-auto flex max-w-7xl items-center gap-2">
+      <div className="mx-auto flex max-w-[120rem] items-center gap-2">
         {request.status === "queued" && (
           <>
             <Loader2 className="size-4 animate-spin text-muted-foreground" />
