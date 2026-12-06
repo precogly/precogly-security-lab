@@ -1,8 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Dark mode keys off a `.dark` class on <html>. Nothing sets it yet: Argus's
-   theme toggle was not copied. */
+/* Dark mode keys off a `.dark` class on <html>, which index.html and
+   lib/theme.ts set. */
 @custom-variant dark (&:is(.dark *));
 
 @keyframes fade-in-up {

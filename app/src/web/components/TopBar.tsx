@@ -3,6 +3,7 @@
 
 import { Crosshair } from "lucide-react";
 import type { Section } from "../../shared/types.ts";
+import { UserMenu } from "@/components/UserMenu";
 import { cn } from "@/lib/utils";
 
 export interface SectionTab {
@@ -59,7 +60,7 @@ export function TopBar({
           ))}
         </nav>
         {actions}
-        {email && <span className="truncate text-xs text-sidebar-foreground/60">{email}</span>}
+        {email && <UserMenu email={email} />}
       </div>
     </header>
   );
