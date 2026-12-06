@@ -8,6 +8,7 @@ import type {
   LabJob,
   RunCodeFindings,
   RunFindings,
+  RunChange,
   RunRequest,
   Scan,
 } from "../shared/types.ts";
@@ -200,6 +201,37 @@ export async function runCodeFindings(
     findings: current.rows.map((r) => ({ ...r, firstSeen: r.firstSeen.toISOString() })),
     gone: gone.rows,
   };
+}
+
+/**
+ * Each run of `job`, oldest first, with how many findings were new and gone
+ * against the run before it. Counted the way runFindings and runCodeFindings
+ * mark them: package findings match on (vulnerability, purl without version),
+ * code findings on `key`, and each stored row counts once, so the numbers equal
+ * the run's New and Gone tiles.
+ */
+export async function runChanges(db: pg.Pool, job: string): Promise<RunChange[]> {
+  const { rows } = await db.query<{ runId: string; started: Date; new: number | null; gone: number | null }>(
+    `WITH runs AS (
+       SELECT run_id, started, lag(run_id) OVER (ORDER BY started) AS prev
+         FROM scan WHERE job = $1),
+     ids AS (
+       SELECT run_id, vulnerability || ' ' || regexp_replace(purl, '@[^?#]*', '') AS id
+         FROM finding WHERE job = $1
+       UNION ALL
+       SELECT run_id, key FROM code_finding WHERE job = $1)
+     SELECT r.run_id AS "runId", r.started,
+            CASE WHEN r.prev IS NULL THEN NULL ELSE
+              (SELECT count(*) FROM ids c WHERE c.run_id = r.run_id AND NOT EXISTS
+                 (SELECT 1 FROM ids p WHERE p.run_id = r.prev AND p.id = c.id))::int END AS new,
+            CASE WHEN r.prev IS NULL THEN NULL ELSE
+              (SELECT count(*) FROM ids p WHERE p.run_id = r.prev AND NOT EXISTS
+                 (SELECT 1 FROM ids c WHERE c.run_id = r.run_id AND c.id = p.id))::int END AS gone
+       FROM runs r
+      ORDER BY r.started`,
+    [job],
+  );
+  return rows.map((r) => ({ ...r, started: r.started.toISOString() }));
 }
 
 export async function listLabJobs(db: pg.Pool): Promise<LabJob[]> {

@@ -17,6 +17,7 @@ import {
   listLabJobs,
   listScans,
   requestRun,
+  runChanges,
   runCodeFindings,
   runFindings,
 } from "./store.ts";
@@ -156,5 +157,16 @@ test("a request is queued once, wakes the worker, and names known jobs only", { 
     assert.equal((await latestRunRequest(db!))?.id, first.request.id);
   } finally {
     await listener.end();
+  }
+});
+
+test("each run's new and gone match its tiles", { skip }, async () => {
+  for (const [job, runId] of [["trivy-backend", NEWER], ["semgrep", SEMGREP]] as const) {
+    const changes = await runChanges(db!, job);
+    assert.equal(changes[0]!.new, null, "a first run has nothing to compare with");
+    const change = changes.find((c) => c.runId === runId)!;
+    const run = job === "semgrep" ? await runCodeFindings(db!, runId, job) : await runFindings(db!, runId, job);
+    assert.equal(change.new, run.findings.filter((f) => f.isNew).length);
+    assert.equal(change.gone, run.gone.length);
   }
 });

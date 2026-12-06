@@ -153,3 +153,14 @@ export interface RunRequest {
   ok: boolean | null;
   error: string | null;
 }
+
+/**
+ * One run of a job, compared with the job's run before it. `new` and `gone` are
+ * null for a job's first run, which has nothing to compare with.
+ */
+export interface RunChange {
+  runId: string;
+  started: string;
+  new: number | null;
+  gone: number | null;
+}
