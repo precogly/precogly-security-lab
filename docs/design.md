@@ -3,17 +3,21 @@
 A lab on AWS for running Precogly deployments for different purposes. One
 deployment is a target for security scanners and pentest agents. Another is where
 the core team tries out a feature that needs real infrastructure, such as Entra ID
-SSO ([#585](https://github.com/precogly/precogly/issues/585)). Access is a
-tailnet: every box a person or a scanner has to reach joins it, and the tailnet
-policy decides who reaches what. Nothing in AWS accepts a connection from the
-internet.
+SSO ([#585](https://github.com/precogly/precogly/issues/585)). People reach the
+lab in a browser through Cloudflare Access, the operator's shell goes over SSM,
+and scanners reach the instance over the VPC (D17). Nothing in AWS accepts a
+connection from the internet.
 
-Phase A is two boxes: a Precogly instance, and a scanner box where scanners and
-AI pentest agents run against it. Later phases add what the platform was first
-designed around: instances created by name from a small config, scan jobs as
-ephemeral containers. SecObserve is where every finding lands, from Phase A.
-Off-the-shelf scanners and a hand-written pentest harness are equal citizens:
-each is a job the platform runs, reporting in a format SecObserve parses.
+Phase A is three boxes: a Precogly instance, a scanner box where scanners and AI
+pentest agents run against it, and a findings box holding the tunnel and the
+lab's findings store. Later phases add what the platform was first designed
+around: instances created by name from a small config, scan jobs as ephemeral
+containers. Findings land in the lab's own Postgres store (D18), written by
+`lab` as a run's last step. `trivy-backend` is the first job whose findings
+`lab` writes to the store. The other jobs are added one at a time
+([`mvp.md`](mvp.md)). Off-the-shelf scanners and a hand-written pentest harness
+are equal citizens: each is a job the platform runs, and `lab` parses its
+report into the store.
 
 ## Goals
 
@@ -89,31 +93,33 @@ revisited if the team needs it.
 
 ## Architecture
 
-Phase A is two EC2 instances in one public subnet, each joined to the tailnet under
-a tag. The tailnet policy is the access control: it names who may reach which tag on
-which port, and denies everything else.
+Phase A is three EC2 instances in one public subnet. Each kind of user reaches the lab
+by its own path (D17): guests in a browser through Cloudflare Access, the operator's
+shell over SSM, and scanners over the VPC. Security groups allow the box-to-box
+paths and nothing from the internet.
 
 ```text
-  team member's laptop ──┐   (logged in to the tailnet as a named person)
-                         │
-  scanner box ───────────┤   tag:scanner, EC2: scanners, harness, AI agents (D12)
-                         │
-                         ▼   tailnet policy (D10): people → tag:precogly :443
-                             and → tag:scanner :22 (Tailscale SSH);
-                             tag:scanner → tag:precogly :443; nothing else
-  ┌─ VPC, public subnet ───────────────────────────────────────────────────┐
+  operator ── ssh <box> ── SSM Session Manager ──► any box, no inbound port
+
+  guest's browser ── emailed PIN ──► Cloudflare Access
+          ┌─────────────────────────────┘
+          │ tunnel, dialled out by cloudflared
+  ┌─ VPC, ┼ public subnet ─────────────────────────────────────────────────┐
+  │       ▼                                                                │
+  │   findings box  ─── :443 ───►  instance                                │
+  │   cloudflared                  https://precogly.benchshed.com          │
+  │   Postgres: findings store     EC2: compose, Caddy (tls internal),     │
+  │       ▲                        Django, nginx, Postgres (D9)            │
+  │       │ :5432                       ▲                                  │
+  │       │                             │ :443, private zone answers       │
+  │   scanner box ──────────────────────┘ the instance's private address   │
+  │   scanners, harness, AI agents (D12), `lab`                            │
   │                                                                        │
-  │   instance "pentest"                     scanner box                   │
-  │   tag:precogly                           tag:scanner                   │
-  │   https://pentest.<tailnet>.ts.net       results on its own disk       │
-  │   EC2: compose, Caddy, Django,                                         │
-  │   nginx, Postgres (D9)                                                 │
-  │                                                                        │
-  │   security groups: no inbound rules on either box                      │
+  │   security groups: the three arrows above are the only inbound rules   │
   └────────────────────────────────────────────────────────────────────────┘
           ▲
-          └── the internet: no path in. Both boxes have public IPs only so
-              Tailscale, packages and images can go out without a NAT.
+          └── the internet: no path in. Every box has a public IP only so
+              packages, images, SSM and the tunnel can go out without a NAT.
 ```
 
 Later phases add the platform the lab was first designed around. A **base** is
@@ -127,40 +133,39 @@ and state keys derived from the PR number).
 
 What each part means for the system:
 
-- **The tailnet is the only way in**, for people and scanners alike (D10). Each box
-  runs `tailscaled`, joined with a one-off auth key that is deleted after it joins.
-- **One name per box, everywhere.** `<name>.<tailnet>.ts.net` comes from MagicDNS.
-  The certificate on it is a Let's Encrypt one that Tailscale obtains and Caddy
-  serves, so every browser and scanner trusts it with no setup (D11).
-- **Instances cannot reach anything on the tailnet.** `tag:precogly` is never a
-  source in the policy. A stolen node key from a compromised instance reaches no
-  other machine, laptops included (D10).
+- **Guests sign in to Cloudflare Access with an emailed one-time PIN** (D17). Adding
+  one is adding their address to the Access policy; they install nothing.
+- **One name for the instance, answered two ways.** Publicly,
+  `precogly.benchshed.com` is the tunnel. Inside the VPC, a Route 53 private zone
+  for that hostname answers with the instance's private address, so scanners reach
+  Caddy directly. Caddy serves a `tls internal` certificate that no client trusts;
+  scanners and `cloudflared` turn verification off (D17).
+- **The tunnel credential is on the findings box, never on an instance.** A
+  compromised instance holds no way into Cloudflare. No box's security group
+  admits a connection from the instance either.
 - **An instance is one Terraform module call** with its own state, named by the
-  instance's name, once there is more than one (D8). Its name is where its hostname,
-  its tag and its resource names come from. Resetting it means destroying it and
+  instance's name, once there is more than one (D8). Its name is where its hostname
+  and its resource names come from. Resetting it means destroying it and
   creating it again. Phase A's single instance is written out literally.
 - **Step Functions Map state** (Phase B) fans scan jobs out against one instance. It retries a
   failed job without failing the run, and waits for all of them before the collector
   starts.
 - **Fargate task per scanner**, ephemeral, each with its own IAM role. Cost tracks use.
-  A task reaches its target the way the scanner box does, as an ephemeral
-  `tag:scanner` node on the tailnet; how a task gets an auth key is open (Open
-  questions).
-- **S3 is the handoff** between "a scanner finished" and "a finding was imported", so
+  A task reaches its target the way the scanner box does, over the VPC, allowed by
+  a security group rule.
+- **S3 is the handoff** between "a scanner finished" and "a finding was stored", so
   the collector can be retried and a run's raw output survives for re-import.
-- **SecObserve parses the standard formats**: SARIF, CycloneDX and ZAP's JSON among
-  them, detecting the parser from the file (`import_observations/parsers`, v1.61.0).
-  Each job reports in one of those (D14); a tool with none, like Schemathesis, needs
-  its output converted to SARIF. The collector uploads raw reports and does not
-  normalize them. The custom harness writes SARIF.
+- **`lab` parses each job's report into the store.** Each tool keeps its own report
+  format; `lab` reads it (Trivy's JSON today) and writes rows in one transaction as
+  `lab_writer`, a role that can insert and nothing else. A job without a parser
+  keeps its report in the run's directory until one is written.
 
 **Nothing sits between a scanner and Precogly's own TLS and headers.** A scan has to
 measure the thing being assessed. The AppSec plan withdrew ZAP's Reason A because it
-scanned through a proxy whose security headers came from somewhere else. People and
-scanners both reach the instance's own Caddy over the tailnet, and Tailscale carries
-packets without terminating TLS, so there is no second path that would measure
-something else. Under the Cloudflare design that rule needed stating, because the
-tunnel was such a path.
+scanned through a proxy whose security headers came from somewhere else. Scanners
+reach the instance's own Caddy over the VPC. People go through the tunnel and see
+Cloudflare's TLS and any headers its edge adds, which is why no scanner uses that
+path (D17, What it costs).
 
 **Scan jobs are scoped by what they measure.**
 
@@ -181,10 +186,12 @@ teaches something the goal names, not because the diagram needed a box.
 
 | Service | Role in the platform | What it teaches |
 |---|---|---|
-| VPC, one public subnet | Phase A's network: both boxes. Private subnets and a NAT come back when Fargate jobs or SecObserve need them | Subnet as a routing fact, not a label |
-| Route tables, IGW | The boxes reach Tailscale, packages and images through the internet gateway, with no NAT | The public/private split *is* the route table, and a public subnet with no inbound rule is still closed |
-| **Security groups** | One per box, with no inbound rules and egress written out. Access between boxes is the tailnet policy's job, not the security groups' (D10) | A group as a label, default-deny ingress, and what a group cannot express (identity) |
-| EC2 | The instance, as Precogly's guide deploys it (D9); the scanner box (D12); SecObserve until Phase D | User data, instance profiles, IMDSv2, what a box needs to come up unattended |
+| VPC, one public subnet | Phase A's network: all three boxes. Private subnets and a NAT come back when Fargate jobs need them | Subnet as a routing fact, not a label |
+| Route tables, IGW | The boxes reach packages, images, SSM and Cloudflare's tunnel endpoints through the internet gateway, with no NAT | The public/private split *is* the route table, and a public subnet with no inbound rule is still closed |
+| **Security groups** | One per box, egress written out. Inbound rules are the box-to-box paths only: scanner and findings box to the instance on 443, scanner to the store on 5432 (D17) | A group as a label and as a rule's source, default-deny ingress, and what a group cannot express (identity) |
+| Route 53 private hosted zone | Answers the instance's public name with its private address inside the VPC, so scanners skip the tunnel (D17) | Split-horizon DNS, and the VPC settings it depends on (DNS hostnames) |
+| SSM Session Manager, IAM Identity Center | The operator's shell on every box, as an SSH `ProxyCommand`, under an Identity Center user rather than root keys (D17) | Access without an inbound port; human identity in AWS separate from the account |
+| EC2 | The instance, as Precogly's guide deploys it (D9); the scanner box (D12); the findings box, with the tunnel and the store (D17, D18) | User data, instance profiles, IMDSv2, what a box needs to come up unattended |
 | **Terraform modules and per-instance state** | The instance stack, called once per instance | Base/instance layering, state isolation, safe create and destroy |
 | ECS / Fargate | Every scan job | Task definitions, ephemeral vs. service, task networking |
 | Step Functions | The scan workflow: fan out, wait, collect | Orchestration, Map state, retry/catch |
@@ -192,13 +199,13 @@ teaches something the goal names, not because the diagram needed a box.
 | SQS | Backpressure between trigger and workflow (added when concurrency matters) | Queues, retries, DLQs |
 | S3 | Raw scanner output per run | Object storage, lifecycle, prefix-scoped access |
 | **IAM task roles** | Each job gets only what it needs: its S3 prefix, its secrets, nothing else | Least privilege as a control, an AppSec lesson delivered as an AWS one |
-| **ALB (L7)**, RDS | SecObserve when it goes native in Phase D (D1). No instance uses them | Load-balancer routing and managed data services, on the one service that is AWS-shaped |
-| Secrets Manager | SecObserve upload token, each instance's `SECRET_KEY` and database password, provider keys for the AI jobs | Secret handling without baking into images or user data |
+| **ALB (L7)**, RDS | Unassigned since SecObserve left. No instance uses them | Load-balancer routing and managed data services |
+| Secrets Manager | The tunnel token, `lab_writer`'s connection to the store, the scanner box's SSH host keys; later, provider keys for the AI jobs. An instance generates its `SECRET_KEY` and database password at boot and keeps them on its disk | Secret handling without baking into images or user data |
 
 The ALB moved. Until 2026-10-13 it fronted the target, and teaching load balancers was
-the target's job. A target deployed the way Precogly documents has no load balancer, so
-that lesson now comes from SecObserve in Phase D. Phase A teaches less AWS than it did.
-That is the cost of R2.
+the target's job. A target deployed the way Precogly documents has no load balancer.
+SecObserve going native in Phase D was to teach it instead; with SecObserve deleted,
+no phase does. That is the cost of R2.
 
 ## Decisions
 
@@ -208,7 +215,8 @@ alternatives are not re-derived later.
 ### D1 — DefectDojo hosting: native, with an EC2-compose start
 
 **Superseded 2026-10-17 by D14**, which replaced DefectDojo with SecObserve on one EC2.
-The staging argument below still holds for SecObserve: Phase D moves it to ECS and RDS.
+Phase D was to move SecObserve to ECS and RDS the same way; it was dropped 2026-12-05
+with SecObserve.
 
 **Chosen:** start on a single EC2 running DefectDojo's own docker-compose, then migrate
 to ECS Fargate + RDS Postgres + ElastiCache Redis behind an internal ALB as a
@@ -1243,6 +1251,9 @@ analysis per job per commit with its `results_count`. So the lifecycle works.
 
 ### D16 — The SecObserve admin password: lab reads it, so nobody keeps it
 
+*Obsolete 2026-12-05: SecObserve deleted ([`mvp.md`](mvp.md), step 4), and `lab auth`
+and `lab open` with it.*
+
 **Chosen** (2026-10-24): `lab auth login` and `logout` read the admin password from
 Secrets Manager when the user is `admin`, and `lab open secobserve` copies it to the
 clipboard. A person never handles the secret's name.
@@ -1409,11 +1420,13 @@ Nobody but the operator needs a shell. Runs start from the findings app (D18).
 
 ### D18 — Findings: a custom store, run beside SecObserve until it matches
 
-**Chosen** (2026-12-05), not built yet. Reverses the first anti-goal and supersedes D4.
-D14's job contract and `lab` stay; the record they upload to changes. The order below
-is revised by [`mvp.md`](mvp.md): scanner findings first, one job at a time, and
-SecObserve deleted once `trivy-backend` works in the store, not once every count
-matches.
+**Chosen** (2026-12-05). Reverses the first anti-goal and supersedes D4. D14's job
+contract and `lab` stay; the record they upload to changes. The order below is
+revised by [`mvp.md`](mvp.md): scanner findings first, one job at a time. SecObserve
+was deleted before the store existed, so the two stores never ran side by side and
+the count comparison in step 3 below did not happen. The store was built 2026-12-06
+with `trivy-backend` (Log, "the store"); the evaluation store and the coverage
+report are not built.
 
 - **Why the anti-goal is reversed:**
   - Detection results are not findings. Each attack case against each detection rule,
@@ -1470,7 +1483,7 @@ AppSec plan). Building it is the point; the agent is the pretext.
 
 ### LLM triage over aggregated findings
 
-Phase 6b of the AppSec plan. After SecObserve dedups, an LLM reads the findings against a
+Phase 6b of the AppSec plan. After the store dedups, an LLM reads the findings against a
 threat model of Precogly and rates severity *in context*, flags likely false positives,
 and clusters related findings. Runs as a small job after the collector. Reuses Precogly's
 existing BYOM stack, so it is provider-agnostic. This is the high-signal, low-hype use of
@@ -1496,59 +1509,61 @@ Sequenced so the platform earns its existence with a real finding before it grow
 guard is explicit: **do not add a second job type until the first one finds a real
 defect end to end.**
 
-**Phase A — the MVP thread.** Two boxes, one finding.
+**Phase A — the MVP thread.** Three boxes, one scanner through to the app. The
+current plan and its checklist are in [`mvp.md`](mvp.md); this is the summary.
 
-1. By hand, once: the tailnet policy, MagicDNS and HTTPS (D10, D11). Steps in the lab
-   repo's `docs/setup.md`.
-2. Terraform: a VPC with one public subnet and an internet gateway; the instance,
+1. Terraform: a VPC with one public subnet and an internet gateway; the instance,
    following Precogly's AWS guide with D9's departures, seeded with at least two
-   tenants; the scanner box (D12). Each box has its own empty auth-key secret, IMDSv2
-   only, and SSM.
-3. SecObserve on its own EC2 via compose, joined to the tailnet as `tag:secobserve`,
-   with one product, branch `main`, and one service per job (D14).
-4. `lab`, the one run path (D14): the job contract, a job definition per tool, and
-   the upload to SecObserve as each run's last step.
-5. The cross-tenant harness (D13): Schemathesis fuzzing a throwaway Precogly at the
-   instance's commit, with the lab's `CrossTenant` check, and `main` resolved to a
-   SHA at plan time and published to an SSM parameter only Terraform writes.
+   tenants; the scanner box (D12); the findings box. IMDSv2 only, and SSM, on every
+   box. Built.
+2. Access (D17): the Cloudflare tunnel and Access application, the private zone,
+   `ssh <box>` over SSM. Built 2026-12-05.
+3. `lab`, the one run path (D14): the job contract, a job definition per tool, and
+   the upload to the store as a run's last step. Built for `trivy-backend`
+   2026-12-06.
+4. The findings app on the findings box, behind Access. Not built (`mvp.md`, step 3).
 
-Done when the harness finds [#226](https://github.com/precogly/precogly/issues/226),
+Done when a guest sees a `trivy-backend` run in the findings app.
+
+The milestone before 2026-12-05 was the cross-tenant harness (D13) finding
+[#226](https://github.com/precogly/precogly/issues/226),
 [#227](https://github.com/precogly/precogly/issues/227), or
-[#405](https://github.com/precogly/precogly/issues/405) through `lab`, as a finding in
-SecObserve. These are open, so the thread proves itself against real positives, not a
-predicted clean pass.
+[#405](https://github.com/precogly/precogly/issues/405) through `lab`. It is parked,
+not dropped: the harness job stays, and its acceptance work is in `SESSION.md`. It
+runs again once Schemathesis's findings go to the store.
 
 **Phase B — the platform.** Private subnets and a NAT; jobs as Fargate tasks under the
 same contract (D14), writing to S3; a small collector that does the upload, taking
-the upload token off the scanner box; the instance becomes a module created by
+the store credential off the scanner box; the instance becomes a module created by
 name (D8). Then replace the manual trigger with Step Functions + EventBridge and add
 fan-out with a second scanner (Trivy is cheapest — container CVEs on the images). Now
 the Map state, retries, and parallel collection are exercised. A second instance for
 feature testing (such as #585) needing only another module call is the test of D8.
 
 **Phase C — more coverage.** Semgrep (SAST), ZAP (authenticated DAST), Schemathesis (API
-fuzz). Each is one job in a format SecObserve parses; Schemathesis needs its output
-converted to SARIF first, since SecObserve has no parser for it.
+fuzz). Each is one job, and `lab` gains a parser for its report. Semgrep and
+Schemathesis share SARIF; the converter deleted with SecObserve is in git at `00d21b3`.
 
-**Phase D — SecObserve goes native.** Migrate from EC2-compose to ECS + RDS + internal
-ALB. The migration is the lesson (D1).
+**Phase D — dropped 2026-12-05.** It moved SecObserve from compose to ECS, RDS and an
+internal ALB (D1). SecObserve is deleted, and nothing has taken over the ALB and RDS
+lessons.
 
 **Phase E — the AI layer.** The sandboxed agent job and its isolation, then the LLM triage
 stage, then the AI red-team job.
 
 ## Trade-offs
 
-- **Cost is real and ongoing.** Phase A is two boxes and two public IPv4 addresses
-  (~$3.60/mo each), and nothing else stands: both boxes can be stopped. The instance is
-  a `t3.medium` in the guide; the scanner box's size is not chosen. From Phase B the
-  NAT and SecObserve stand all the time, and a forgotten instance is the likeliest
-  surprise on the bill. The reaper (R5) is the mitigation. Native SecObserve (Phase D)
-  is a standing cost that does not tear down. The ~$75–150/mo figure predates the
-  base/instance split and has not been redone.
-- **Phase A teaches little AWS.** One public subnet, two EC2s, security groups with no
-  inbound rules, Secrets Manager and SSM. Routing between services, private DNS and
-  the security-group mesh were the gateway design's lessons and went with it (D10).
-  The target has no ALB, ECS service or RDS (D9). Those lessons move to Phases B and D.
+- **Cost is real and ongoing.** Phase A is three boxes (the instance and the scanner
+  box are `t3.medium`, the findings box `t3.small`), three public IPv4 addresses
+  (~$3.60/mo each), the findings store's EBS volume, a $0.50/mo private zone and the
+  domain. Every box can be stopped, but guests see nothing while the findings box is
+  down. From Phase B the NAT stands all the time, and a forgotten instance is the
+  likeliest surprise on the bill. The reaper (R5) is the mitigation. The ~$75–150/mo
+  figure predates the base/instance split and has not been redone.
+- **Phase A teaches little AWS.** One public subnet, three EC2s, a handful of
+  security group rules between them, a Route 53 private zone, Secrets Manager, SSM
+  and Identity Center. The target has no ALB, ECS service or RDS (D9). ECS moves to
+  Phase B; ALB and RDS have no phase since Phase D was dropped.
 - **This is weeks, and the largest thing on either plan.** The phasing is the defense:
   Phase A is a complete, useful system on its own, and every later phase is optional.
 - **The core team uses it, and it is not Precogly's code.** It lives in its own
@@ -1562,18 +1577,18 @@ stage, then the AI red-team job.
 The headline bullet, defensible cold: *built a security orchestration platform on AWS
 (Fargate, Step Functions, SQS, S3, per-job IAM) that fans out SAST/DAST/SCA and custom
 authz/OAuth/SSRF pentest jobs against a self-hosted target and lands normalized findings in
-SecObserve.*
+a store of its own.*
 
 Sub-claims each phase unlocks:
 
-- **A** — zero-ingress access through a tailnet with tag-based policy, a target
-  deployed unattended from Precogly's own guide, an isolated scanner and agent box, the
-  first real finding.
-- **B** — VPC design with private subnets, ECS/Fargate jobs, SecObserve integration,
+- **A** — zero-ingress access (Cloudflare Access for people, SSM for shells, security
+  group paths for scanners), a target deployed unattended from Precogly's own guide, an
+  isolated scanner and agent box, scanner findings in the lab's own store and app.
+- **B** — VPC design with private subnets, ECS/Fargate jobs, a collector writing to the store,
   Terraform modules with per-instance state, Step Functions orchestration, EventBridge,
   parallel fan-out with retry.
-- **C** — SAST/DAST/SCA operated as automated jobs; SecObserve integration.
-- **D** — ALB, RDS, ElastiCache, a live migration, service-to-service IAM and SGs.
+- **C** — SAST/DAST/SCA operated as automated jobs, each parsed into the store.
+- **D** — dropped with SecObserve; no bullet.
 - **E** — "isolation layer to run agents safely," AI security, LLM-assisted triage.
 
 No bullet may claim a phase not built, and none may imply the scanners surfaced findings
@@ -1581,19 +1596,9 @@ they did not — the same discipline the AppSec plan holds itself to.
 
 ## Open questions
 
-- **Does the AI work wait for Phase A's milestone?** Build phases says no second job
-  type is added until the first finds a real defect end to end, but as of 2026-12-05
-  the harness has not found #226, #227 or #405. The red-team jobs, the detections
-  tested against them, and D18's store are all new work, so building them now also
-  risks the second anti-goal: the AI layer must not become the project. Settle
-  whether they wait before lab work starts.
 - **How does the findings app start a run on the scanner box?** SSM Run Command, a
-  queue the box polls, or another mechanism. Pick one when D18's step 2 is designed.
-- **How does a Fargate scan job get a tailnet key?** A reusable key in Secrets Manager
-  works, but a job runs untrusted code, and a leaked reusable key lets anyone add
-  `tag:scanner` nodes until it expires. Minting an ephemeral key per job from a
-  Tailscale OAuth client avoids that, at the cost of a client secret the trigger holds.
-  Decide in Phase B.
+  queue the box polls, or another mechanism. Pick one when `mvp.md`'s After the MVP
+  item 4 is designed.
 - **What is an instance's config?** The R3 fields are a first guess. Per-instance state needs a key scheme, and creating instances needs to be
   something 2–3 people can do, not only one person's laptop.
 - **Read before building the instance tooling:** GOAD's Instances and Provisioning
@@ -1608,6 +1613,16 @@ they did not — the same discipline the AppSec plan holds itself to.
   sandbox is designed first, the agent chosen second.
 
 ## Log
+
+- **2026-12-06 (docs caught up)** — The intro, Architecture, AWS services, Build
+  phases, Trade-offs and the resume tracker rewritten to what is built: D17's access
+  paths, three boxes, and the lab's store in place of SecObserve. Phase A's milestone
+  is now a `trivy-backend` run in the findings app; the harness milestone is parked.
+  Phase D is dropped. D16 marked obsolete; D18 notes that the side-by-side comparison
+  never ran. Two open questions closed: the AI work waits until after the MVP
+  (`mvp.md`), and the Fargate tailnet key went with Tailscale. The AWS services table
+  had claimed the instance's `SECRET_KEY` and database password were in Secrets
+  Manager; the instance generates both at boot.
 
 - **2026-12-06 (the store)** — `mvp.md` step 2 built: Postgres on the findings box,
   written by `lab` as an insert-only role. Choices made while building it:
