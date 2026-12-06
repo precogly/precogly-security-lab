@@ -65,13 +65,19 @@ installed, `ssh scanner` works with no inbound port open, and no box runs `tails
 
 ### 2. Store and upload
 
-- [ ] A findings table: run, job, commit, package, installed version, CVE, severity.
-- [ ] Parse Trivy's CycloneDX report. D14 chose CycloneDX for images because SARIF
-      loses which package a finding is in (787 results became 157 observations).
-- [ ] `lab run trivy-backend` writes to the store as the run's last step.
+- [x] A findings table: run, job, commit, package, installed version, CVE, severity.
+      Postgres on the findings box, its data on a volume that outlives the box
+      (`terraform/findings_store.tf`, `findings-schema.sql`).
+- [x] Parse Trivy's report. Trivy's own JSON rather than the CycloneDX D14 chose:
+      CycloneDX keeps every source's rating but not the severity Trivy chose, and
+      re-deriving it means copying trivy-db's precedence list (decided 2026-12-06).
+- [x] `lab run trivy-backend` writes to the store as the run's last step, in one
+      transaction, as `lab_writer`, which can insert and nothing else.
 
-Done when one `trivy-backend` run lands 786 findings, the count D14's spike got from
-the same CycloneDX report in SecObserve.
+Done when one `trivy-backend` run lands exactly the (vulnerability, package) pairs in
+its report. The 786 D14's spike counted came from an older commit and Trivy database,
+so it cannot be the target. Met 2026-12-06: run `20261206T054121Z-891a2d7` stored
+898 rows, and `jq` counts 898 pairs in the same report.
 
 ### 3. Findings app
 

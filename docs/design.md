@@ -755,6 +755,11 @@ directory until the lab's store takes them (D18). The SecObserve model further d
 is kept as the record of what the store has to match, such as the 786 CycloneDX
 findings and the second-upload check.
 
+*Image reports changed format 2026-12-06 ([`mvp.md`](mvp.md), step 2).* CycloneDX
+lists every source's rating but drops the severity Trivy chose. The store needs that
+severity, so Trivy now writes its own JSON. A job names its parser
+(`findings = "trivy"`), since the store has no SecObserve to detect one.
+
 **Chosen:** every scanner, the cross-tenant harness included, is a job with one
 contract. One command, `lab`, runs any job on the scanner box, and its last step
 uploads the job's report to [SecObserve](https://github.com/SecObserve/SecObserve).
@@ -1603,6 +1608,22 @@ they did not — the same discipline the AppSec plan holds itself to.
   sandbox is designed first, the agent chosen second.
 
 ## Log
+
+- **2026-12-06 (the store)** — `mvp.md` step 2 built: Postgres on the findings box,
+  written by `lab` as an insert-only role. Choices made while building it:
+  1. Postgres on the findings box rather than RDS (backups handled by AWS, about
+     $13/month more) or reports in S3 parsed by the findings box (no database
+     credential on the scanner box, but an ingest step to build). The scanner box
+     does hold a password, so `lab_writer` can only insert.
+  2. Its data on a separate EBS volume, so replacing the box, which any edit to
+     its user data does, keeps the findings. No backups yet.
+  3. Trivy's JSON instead of CycloneDX. Taking a CycloneDX vulnerability's first
+     rating gave a different severity from Trivy's on 230 of 898 pairs; matching
+     Trivy meant copying trivy-db's source precedence list into `lab`. Trivy's
+     JSON carries its severity, and holds the same 898 pairs.
+  4. `psql` from the `postgres` image on the scanner box rather than a Python
+     driver: the upload stays a `Command`, so `--dry-run` shows it, and the
+     report's values travel as quoted CSV through `COPY`, never as SQL.
 
 - **2026-12-05 (D17 built)** — Tailscale replaced by Cloudflare Access for
   people, SSM for the operator's shell, and the VPC for scanners. Three choices
