@@ -18,9 +18,9 @@ from lab.command import (
     CommandRunner,
     CommandTimeout,
     aws,
+    dns,
     docker,
     fs,
-    tailscale,
 )
 from lab.container import Run, built_image_ref, container_name, run_args
 from lab.events import Event, event
@@ -133,12 +133,10 @@ def execute(
     and one outcome per job.
 
     Through DryRunRunner this prints every change it would make, having read
-    the real tailnet, target address and SHA. `on_event` is told of the run
-    and of each job as it starts and ends; see `lab.events`.
+    the real target address and SHA. `on_event` is told of the run and of each
+    job as it starts and ends; see `lab.events`.
     """
-    tailnet = tailscale.tailnet_suffix(runner)
-    host = target.host(tailnet)
-    address = tailscale.address(runner, host)
+    address = dns.private_address(runner, target.host)
     sha = aws.precogly_sha(runner, region)
     rid = run_id(now, sha)
     on_event(event("run", clock(), run=rid, precogly=sha, jobs=[j.name for j in jobs]))
@@ -146,7 +144,7 @@ def execute(
     run_dir = root / "runs" / rid
     runner.run(fs.mkdir(run_dir))
     target_json = run_dir / "target.json"
-    runner.run(fs.write_text(target_json, target.as_json(tailnet)))
+    runner.run(fs.write_text(target_json, target.as_json()))
 
     wanted = frozenset().union(*(job.inputs for job in jobs))
     inputs.prune(runner, sha, root)
@@ -161,8 +159,8 @@ def execute(
         run = Run(
             run_id=rid,
             precogly_sha=sha,
-            target_url="http://backend:8000" if owns_stack else target.url(tailnet),
-            target_host="backend" if owns_stack else host,
+            target_url="http://backend:8000" if owns_stack else target.url,
+            target_host="backend" if owns_stack else target.host,
             target_ip=address,
             out_dir=out_dir,
             target_json=target_json,

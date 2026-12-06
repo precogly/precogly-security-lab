@@ -14,7 +14,7 @@ SHIPPED = Path(str(files("lab") / "targets" / "pentest.toml"))
 
 VALID = """
 name = "pentest"
-url  = "https://pentest.{tailnet}"
+url  = "https://precogly.benchshed.com"
 
 [[logins]]
 email        = "admin@precogly.dev"
@@ -36,12 +36,11 @@ def test_shipped_target_has_two_tenants() -> None:
     assert len({login.organization for login in target.logins}) >= 2
 
 
-def test_url_and_target_json_fill_the_tailnet(tmp_path: Path) -> None:
+def test_host_and_target_json(tmp_path: Path) -> None:
     target = load_target(write(tmp_path, VALID))
-    assert target.url("tail1234.ts.net") == "https://pentest.tail1234.ts.net"
-    assert target.host("tail1234.ts.net") == "pentest.tail1234.ts.net"
-    doc = json.loads(target.as_json("tail1234.ts.net"))
-    assert doc["url"] == "https://pentest.tail1234.ts.net"
+    assert target.host == "precogly.benchshed.com"
+    doc = json.loads(target.as_json())
+    assert doc["url"] == "https://precogly.benchshed.com"
     assert doc["logins"][0]["organization"] == "Demo Organization"
 
 
@@ -49,7 +48,6 @@ def test_url_and_target_json_fill_the_tailnet(tmp_path: Path) -> None:
     ("change", "message"),
     [
         (("https://", "http://"), "must be https://"),
-        (("{tailnet}", "{domain}"), "only {tailnet}"),
         (('name = "pentest"', 'name = "prod"'), "must match the file name"),
         (('role         = "security_team"\n', ""), "each login needs exactly"),
     ],

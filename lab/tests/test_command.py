@@ -22,13 +22,21 @@ from lab.command import (
     HttpRequest,
     LiveRunner,
     aws,
+    dns,
     docker,
     git,
-    tailscale,
 )
 from lab.command.fake import FakeRunner
 
 TOKEN = "api-token-0123456789abcdef"
+HOST = "precogly.benchshed.com"
+# What `getent ahostsv4` prints on the scanner box, where the VPC's private
+# zone answers.
+GETENT = (
+    "10.0.3.17       STREAM precogly.benchshed.com\n"
+    "10.0.3.17       DGRAM  \n"
+    "10.0.3.17       RAW    \n"
+)
 
 
 def python(code: str, **kwargs: object) -> Command:
@@ -83,14 +91,14 @@ def test_secrets_reach_the_child_but_never_the_error() -> None:
 
 def test_dry_run_runs_reads_and_prints_writes() -> None:
     inner = FakeRunner()
-    inner.on("tailscale", "status", stdout='{"MagicDNSSuffix": "tail1234.ts.net"}')
+    inner.on("getent", stdout=GETENT)
     out = io.StringIO()
     runner = DryRunRunner(inner, out)
 
-    assert tailscale.tailnet_suffix(runner) == "tail1234.ts.net"
+    assert dns.private_address(runner, HOST) == "10.0.3.17"
     runner.run(docker.kill("lab-run-zap"))
 
-    assert inner.argvs() == [("tailscale", "status", "--json")]
+    assert inner.argvs() == [("getent", "ahostsv4", HOST)]
     assert out.getvalue() == "would run: docker kill lab-run-zap\n"
 
 
@@ -227,8 +235,7 @@ def test_effects(tmp_path: Path) -> None:
         *git.checkout("0" * 40, tmp_path / "src"),
     ]
     reads = [
-        tailscale.status(),
-        tailscale.ip4("pentest"),
+        dns.ahostsv4(HOST),
         aws.get_parameter("/p", "us-east-1"),
         aws.get_secret("s", "us-east-1"),
         docker.inspect_image("t:1"),
@@ -237,18 +244,26 @@ def test_effects(tmp_path: Path) -> None:
     assert all(c.effect is Effect.READ for c in reads)
 
 
-def test_address_rejects_anything_but_an_ipv4() -> None:
+def test_the_target_must_resolve_to_a_private_address() -> None:
     runner = FakeRunner()
-    runner.on("tailscale", "ip", stdout="100.64.0.7\n")
-    assert tailscale.address(runner, "pentest") == "100.64.0.7"
-    runner.on("tailscale", "ip", stdout="no such host\n")
-    with pytest.raises(CommandError, match="not an IPv4 address"):
-        tailscale.address(runner, "pentest")
+    runner.on("getent", stdout=GETENT)
+    assert dns.private_address(runner, HOST) == "10.0.3.17"
+
+    runner.on("getent", stdout="")
+    with pytest.raises(CommandError, match="no IPv4 address"):
+        dns.private_address(runner, HOST)
+
+    # Off the VPC the name is Cloudflare's: scanning it would scan Access's
+    # login page and find nothing.
+    runner.on("getent", stdout="104.21.32.1     STREAM precogly.benchshed.com\n")
+    with pytest.raises(CommandError, match="public address"):
+        dns.private_address(runner, HOST)
 
 
 def test_a_program_off_path_is_found_where_it_was_searched_for(tmp_path: Path) -> None:
-    # Tailscale's Mac App Store app is reachable only through a shell alias.
-    program = tmp_path / "Tailscale"
+    # A CLI shipped inside a macOS app bundle is on the shell only through an
+    # alias, which a subprocess never sees.
+    program = tmp_path / "Tool"
     program.write_text('#!/bin/sh\necho found "$@"\n')
     program.chmod(0o755)
     command = Command(("no-such-program-xyz", "status"), Effect.READ, search=(program,))

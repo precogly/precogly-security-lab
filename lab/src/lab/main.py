@@ -6,9 +6,7 @@ import getpass
 import socket
 import sys
 import uuid
-import webbrowser
 from datetime import UTC, datetime
-from enum import StrEnum
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated
@@ -22,7 +20,6 @@ from lab.command import (
     CommandRunner,
     DryRunRunner,
     LiveRunner,
-    tailscale,
 )
 from lab.events import VERSION, EventLog, event, lab_commit
 from lab.job import Job, JobError, load_jobs
@@ -74,44 +71,6 @@ def list_jobs() -> None:
         print(f"{job.name:<18} {job.report:<18} {inputs:<16} {job.image}")
 
 
-class Box(StrEnum):
-    """What `lab open` opens. `precogly` is an alias: the machine is `pentest`."""
-
-    PENTEST = "pentest"
-    PRECOGLY = "precogly"
-
-
-def _box_urls(runner: CommandRunner) -> dict[str, str]:
-    tailnet = tailscale.tailnet_suffix(runner)
-    target = load_target(_definitions("targets") / f"{TARGET}.toml")
-    return {"pentest": target.url(tailnet)}
-
-
-@app.command("open")
-def open_box(
-    box: Annotated[
-        Box | None, typer.Argument(help="The box to open; none lists them.")
-    ] = None,
-    no_browser: Annotated[
-        bool, typer.Option("--no-browser", "-n", help="Print the URL; open nothing.")
-    ] = False,
-) -> None:
-    """Open Precogly in the browser, or print its URL."""
-    runner = LiveRunner()
-    urls = _box_urls(runner)
-    if box is None:
-        for name, url in urls.items():
-            print(f"{name:<12} {url}")
-        return
-    url = urls["pentest" if box is Box.PRECOGLY else box.value]
-    if no_browser:
-        print(url)
-        return
-    if not webbrowser.open(url):
-        print(f"lab: no browser to open; the URL is {url}", file=sys.stderr)
-        raise typer.Exit(1)
-
-
 @app.command()
 def run(
     names: Annotated[
@@ -122,8 +81,7 @@ def run(
         bool,
         typer.Option(
             "--dry-run",
-            help="Read the real tailnet, address and commit; print every change; "
-            "make none.",
+            help="Read the real address and commit; print every change; make none.",
         ),
     ] = False,
     remote_run: Annotated[
