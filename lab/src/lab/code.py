@@ -1,7 +1,7 @@
 """Findings about a place in Precogly's repository: a rule matched at a path.
 
-Semgrep's SARIF (lab.sarif) and Trivy's misconfiguration report
-(lab.trivy.parse_config) both become CodeFindings, stored in `code_finding`
+Semgrep's SARIF (lab.tools.sarif) and Trivy's misconfiguration report
+(lab.tools.trivy.parse_config) both become CodeFindings, stored in `code_finding`
 (docs/design.md, "Code findings").
 """
 

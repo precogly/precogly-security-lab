@@ -15,7 +15,7 @@ from pathlib import Path
 import psycopg
 
 import lab
-from lab import inputs, sarif, semgrep_rules, store, trivy, zap
+from lab import inputs, store
 from lab.command import (
     CommandError,
     CommandRunner,
@@ -29,6 +29,7 @@ from lab.container import Run, built_image_ref, container_name, run_args
 from lab.events import Event, event
 from lab.job import Findings, Input, Job
 from lab.target import Target
+from lab.tools import sarif, semgrep_rules, trivy, zap
 
 # Terraform's default region.
 REGION = "us-east-1"

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from lab.zap import ReportError, parse
+from lab.tools.zap import ReportError, parse
 
 FIXTURE = Path(__file__).parent / "fixtures" / "zap-baseline.json"
 SITE = "https://precogly.benchshed.com"

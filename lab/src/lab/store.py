@@ -31,7 +31,7 @@ from psycopg import sql
 from lab.app_finding import AppFinding
 from lab.code import CodeFinding
 from lab.command import CommandRunner, aws
-from lab.trivy import Finding
+from lab.tools.trivy import Finding
 
 SECRET = f"{aws.PROJECT}/findings-db"
 

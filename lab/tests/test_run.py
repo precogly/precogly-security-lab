@@ -16,12 +16,12 @@ import psycopg
 import pytest
 from fake import FakeRunner
 
-from lab import semgrep_rules
 from lab.command import Command, DryRunRunner, Effect, Result
 from lab.job import Findings, Input, load_job
 from lab.run import Status, Stopped, execute, run_id, stop_on_sigterm
 from lab.store import Store, Upload
 from lab.target import load_target
+from lab.tools import semgrep_rules
 
 SHA = "94dd831e710fe11d7f344d0cddee3003c8819f2f"
 NOW = datetime(2026, 10, 17, 16, 30, tzinfo=UTC)

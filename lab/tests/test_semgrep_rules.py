@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-from lab import semgrep_rules
-from lab.semgrep_rules import PinnedRules
+from lab.tools import semgrep_rules
+from lab.tools.semgrep_rules import PinnedRules
 
 RULES = PinnedRules(
     repository="https://github.com/semgrep/semgrep-rules.git",

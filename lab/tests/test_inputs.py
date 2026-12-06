@@ -10,10 +10,11 @@ import pytest
 from fake import FakeRunner
 from test_dockerfile import BACKEND, FRONTEND
 
-from lab import inputs, semgrep_rules
+from lab import inputs
 from lab.command import DryRunRunner
 from lab.inputs import InputError
 from lab.job import Input
+from lab.tools import semgrep_rules
 
 SHA = "94dd831e710fe11d7f344d0cddee3003c8819f2f"
 OLD = "1111111111111111111111111111111111111111"

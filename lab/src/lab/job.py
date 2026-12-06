@@ -19,7 +19,7 @@ class Input(StrEnum):
     # A throwaway Precogly of the job's own, which the job targets instead of the
     # instance (lab.stack). Not mounted: the job reaches it over its network.
     STACK = "precogly-stack"
-    # Semgrep's rules at the commit lab pins (lab.semgrep_rules), not Precogly's.
+    # Semgrep's rules at the commit lab pins (lab.tools.semgrep_rules), not Precogly's.
     RULES = "semgrep-rules"
 
 
