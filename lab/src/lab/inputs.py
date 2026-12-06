@@ -14,11 +14,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from lab import semgrep_rules
 from lab.command import CommandRunner, docker, fs, git
 from lab.container import built_image_ref
 from lab.dockerfile import DockerfileError, base_image
 from lab.job import Input
+from lab.tools import semgrep_rules
 
 
 class InputError(RuntimeError):
@@ -118,7 +118,7 @@ def prepare(
 
 
 def _semgrep_rules(runner: CommandRunner, root: Path) -> Path:
-    """Semgrep's pinned rules, laid out as lab.semgrep_rules describes.
+    """Semgrep's pinned rules, laid out as lab.tools.semgrep_rules describes.
 
     Built under another name and moved into place when complete, so a run
     stopped partway leaves no directory a later run would take for the whole

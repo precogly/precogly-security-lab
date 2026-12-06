@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from lab.trivy import ReportError, parse, parse_config
+from lab.tools.trivy import ReportError, parse, parse_config
 
 FIXTURE = Path(__file__).parent / "fixtures" / "trivy-backend.json"
 

@@ -52,7 +52,7 @@ class PinnedRules:
 
 
 def pinned() -> PinnedRules:
-    with (files("lab") / "semgrep-rules.toml").open("rb") as f:
+    with (files("lab.tools") / "semgrep-rules.toml").open("rb") as f:
         raw = tomllib.load(f)
     return PinnedRules(
         repository=raw["repository"], commit=raw["commit"], files=tuple(raw["files"])

@@ -1,6 +1,6 @@
 """Findings about the running Precogly: a rule raised against its responses.
 
-ZAP's report (lab.zap) becomes AppFindings, stored in `app_finding`
+ZAP's report (lab.tools.zap) becomes AppFindings, stored in `app_finding`
 (docs/design.md, "App findings").
 """
 

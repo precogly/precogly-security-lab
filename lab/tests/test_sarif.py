@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from lab.sarif import SarifError, parse
+from lab.tools.sarif import SarifError, parse
 
 FIXTURE = Path(__file__).parent / "fixtures" / "semgrep.sarif"
 

@@ -405,7 +405,7 @@ What `lab` gives every job container:
      finding is in: every result points at the image. CycloneDX lists every source's
      rating but drops the severity Trivy chose: taking a vulnerability's first rating
      gave a different severity from Trivy's on 230 of 898 pairs (2026-12-06).
-   - Code (Semgrep, the harness): SARIF, read by `lab.sarif` without a library.
+   - Code (Semgrep, the harness): SARIF, read by `lab.tools.sarif` without a library.
      The SARIF packages on PyPI (2026-12-06) are a 2019 object model with no
      loader, a CLI that depends on matplotlib, or 0.x pydantic bindings with no
      named maintainer, and none of them maps Semgrep's tags and levels, which is
@@ -434,7 +434,7 @@ The Semgrep job runs `p/default`'s rules from
 commit, not the registry's `p/default`, which changes without a version and so can
 move the counts with no change to Precogly.
 
-1. **What is pinned.** `lab/src/lab/semgrep-rules.toml` names the commit and the rule
+1. **What is pinned.** `lab/src/lab/tools/semgrep-rules.toml` names the commit and the rule
    files `p/default` used when it was last refreshed: 1,005 files at `8eb1ac1`
    (2026-12-05). The registry served 1,073 rules on 2026-12-06; 1,041 of them are in
    those files. Seven match only with case ignored, because the registry lowercases
@@ -801,7 +801,7 @@ prunes.
 6. **The harness's report** is SARIF with the request as the location
    (`GET /api/assets/{id}`), keyed by route and never by object id (job
    contract, item 10), so its findings are one per rule and request and need
-   no URL list. `lab.sarif` reads it once it accepts a location that is not a
+   no URL list. `lab.tools.sarif` reads it once it accepts a location that is not a
    file. Its first stored report is still to be read.
 
 Rejected: putting the route in `code_finding.path`. The app would link it to a

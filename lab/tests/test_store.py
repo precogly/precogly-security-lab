@@ -17,9 +17,9 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from lab import zap
 from lab.store import PostgresStore, Scan, Upload, app_upload, package_upload
-from lab.trivy import parse
+from lab.tools import zap
+from lab.tools.trivy import parse
 
 CONTAINER = os.environ.get("FINDINGS_TEST_DB")
 DSN = os.environ.get("FINDINGS_TEST_DSN")
