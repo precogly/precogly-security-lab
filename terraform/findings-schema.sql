@@ -40,3 +40,13 @@ EXCEPTION WHEN duplicate_object THEN NULL;
 END
 $$;
 GRANT INSERT ON scan, finding TO lab_writer;
+
+-- The findings app logs in as lab_reader. It serves anyone Access lets in, so
+-- it can read and nothing else.
+DO $$
+BEGIN
+    CREATE ROLE lab_reader LOGIN;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END
+$$;
+GRANT SELECT ON scan, finding TO lab_reader;

@@ -1,6 +1,7 @@
 #!/bin/bash
-# Findings box first boot: cloudflared, running the lab's tunnel, and Postgres,
-# holding the findings store. Rendered by templatefile() in findings.tf.
+# Findings box first boot: cloudflared, running the lab's tunnel; Postgres,
+# holding the findings store; and the findings app's deploy script. Rendered by
+# templatefile() in findings.tf.
 #
 # templatefile() interpolates every dollar-brace, comments included, so the
 # script below never uses that form.
@@ -14,11 +15,26 @@ TOKEN_SECRET="${token_secret_arn}"
 DB_SECRET="${db_secret_arn}"
 # shellcheck disable=SC2154
 DATA_VOLUME="${data_volume_id}"
+# shellcheck disable=SC2154
+ACCESS_TEAM="${access_team}"
+# shellcheck disable=SC2154
+ACCESS_AUD="${access_aud}"
 # Keep in step with PSQL_IMAGE in lab/src/lab/store.py. A new major version
 # cannot open the old one's data directory, so moving to one is a migration.
 POSTGRES_IMAGE=postgres:18.7
 
 export DEBIAN_FRONTEND=noninteractive
+
+# The image points chrony at Amazon Time Sync (conf.d/00-cpc.conf) and at
+# Ubuntu's NTS pools. The pools need TCP 4460 out, which the security group
+# does not allow. While any authenticated source is configured, chrony will not
+# select the unauthenticated Amazon one. With both in place the clock never
+# synced, so the findings app refused fresh Access tokens.
+#
+# NOTE: no package owns the pools file. If a chrony upgrade writes it again,
+# the clock stops syncing; `chronyc tracking` shows a zero Reference ID.
+rm /etc/chrony/sources.d/ubuntu-ntp-pools.sources
+systemctl restart chrony
 
 # cloudflared from Cloudflare's own repository, unpinned, as Tailscale was: it
 # is the only way people reach the lab, and a stale one is worse than an
@@ -29,7 +45,8 @@ curl -fsSLo /usr/share/keyrings/cloudflare-main.gpg https://pkg.cloudflare.com/c
 echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
   > /etc/apt/sources.list.d/cloudflared.list
 apt-get update
-apt-get install -y cloudflared docker.io
+# docker-buildx: findings-app-deploy builds from a git URL, which BuildKit does.
+apt-get install -y cloudflared docker.io docker-buildx
 
 snap install aws-cli --classic
 
@@ -111,7 +128,11 @@ chmod 600 /etc/findings-db/server.key
 # The superuser's password is never stored. The box reaches the superuser over
 # the container's local socket, which the image trusts, so no client needs the
 # password; the image requires one only to create a new data directory.
+# The findings app reaches the database by name on this network; the scanner
+# box reaches it on the published port.
+docker network create findings
 docker run -d --name findings-db --restart unless-stopped \
+  --network findings \
   -p 5432:5432 \
   -v /srv/findings/postgres:/var/lib/postgresql \
   -v /etc/findings-db:/tls:ro \
@@ -146,5 +167,59 @@ docker exec -i -e PW findings-db psql -U postgres -d findings -v ON_ERROR_STOP=1
 ALTER ROLE lab_writer PASSWORD :'pw';
 SQL
 unset PW
+
+# lab_reader's password is new at every boot and kept only in the app's env
+# file: the app is the role's only user, and it runs on this box.
+PW=$(openssl rand -hex 32)
+export PW
+docker exec -i -e PW findings-db psql -U postgres -d findings -v ON_ERROR_STOP=1 -q <<'SQL'
+\getenv pw PW
+ALTER ROLE lab_reader PASSWORD :'pw';
+SQL
+install -d -m 700 /etc/findings-app
+install -m 600 /dev/null /etc/findings-app/env
+cat > /etc/findings-app/env <<ENV
+ACCESS_TEAM=$ACCESS_TEAM
+ACCESS_AUD=$ACCESS_AUD
+PGHOST=findings-db
+PGDATABASE=findings
+PGUSER=lab_reader
+PGPASSWORD=$PW
+ENV
+unset PW
+
+# The findings app. The operator deploys a commit with
+# `findings-app-deploy <commit>` over SSM Run Command (docs/setup.md). The
+# commit is recorded on the data volume, so a replaced box redeploys it below.
+cat > /usr/local/bin/findings-app-deploy <<'DEPLOY'
+#!/bin/bash
+# Builds the findings app at a commit of the lab's repository and restarts it.
+set -euo pipefail
+# A full SHA only: a branch name would deploy whatever it points at today.
+if (($# != 1)) || [[ ! $1 =~ ^[0-9a-f]{40}$ ]]; then
+  echo "usage: findings-app-deploy <40-character commit SHA>" >&2
+  exit 2
+fi
+commit=$1
+docker build -t "findings-app:$commit" \
+  "https://github.com/precogly/precogly-security-lab.git#$commit:app"
+docker rm -f findings-app >/dev/null 2>&1 || true
+# Published on loopback only: cloudflared, on this box, is the one client.
+docker run -d --name findings-app --restart unless-stopped \
+  --network findings \
+  -p 127.0.0.1:8080:8080 \
+  --env-file /etc/findings-app/env \
+  "findings-app:$commit"
+echo "$commit" > /srv/findings/app-commit
+echo "findings app running at $commit"
+DEPLOY
+chmod 755 /usr/local/bin/findings-app-deploy
+
+# A failed build leaves the box up without the app rather than failing the
+# boot; the store and the tunnel do not depend on it.
+if [ -s /srv/findings/app-commit ]; then
+  findings-app-deploy "$(cat /srv/findings/app-commit)" ||
+    echo "findings app did not redeploy; run findings-app-deploy by hand" >&2
+fi
 
 echo "findings box is up; the tunnel is connected and the store is ready"

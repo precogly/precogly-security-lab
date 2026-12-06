@@ -148,14 +148,34 @@ lab run --remote --attach    # follow a run in progress
 lab run --remote --stop      # stop it; the job running then leaves no report
 ```
 
-Reports stay on the box, in `/var/lib/lab/runs/<run-id>/<job>/`, until the
-findings store exists ([`mvp.md`](mvp.md), step 2). Copy one off with
-`scp scanner:/var/lib/lab/runs/<run-id>/<job>/<report> .`.
+Reports stay on the box, in `/var/lib/lab/runs/<run-id>/<job>/`. A job whose
+report `lab` can parse also writes its findings to the store, which the findings
+app shows (step 7); as of 2026-12-06 that is `trivy-backend` alone. Copy a
+report off with `scp scanner:/var/lib/lab/runs/<run-id>/<job>/<report> .`.
 
 The run is a systemd unit on the box, so Ctrl-C or a dropped connection stops only
 the display; attach again to pick it up. One run goes at a time, and a second
 `--remote` says whose run is going and since when. The box runs the jobs of the
 `lab` installed there, so install the same commit on both (step 5).
+
+## 7. Deploy the findings app
+
+The findings box builds the app from this repository at a commit you name, and
+keeps that commit on the store's volume, so a replaced box redeploys it. The
+commit has to be pushed to GitHub. From your laptop:
+
+```sh
+commit=$(git rev-parse HEAD)
+aws ssm send-command \
+  --instance-ids "$(terraform -chdir=terraform output -raw findings_instance_id)" \
+  --document-name AWS-RunShellScript \
+  --parameters "commands=[\"findings-app-deploy $commit\"]" \
+  --query Command.CommandId --output text
+```
+
+Follow it with `aws ssm get-command-invocation --command-id <id> --instance-id
+<findings box>`; the build takes a few minutes on the first run. Then open
+`terraform output -raw findings_url` and sign in with the emailed PIN.
 
 ## Using it
 

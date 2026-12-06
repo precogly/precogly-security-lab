@@ -77,7 +77,7 @@ def _parse(raw: dict[str, Any], stem: str) -> Target:
             raise TargetError("login fields must be non-empty strings")
 
     return Target(
-        name=name,
+        name=stem,
         url=url,
         logins=tuple(Login(**login) for login in logins),
     )
