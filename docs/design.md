@@ -192,10 +192,12 @@ The Terraform is in `terraform/cloudflare.tf`, `private_dns.tf` and `findings.tf
    there is no OAuth app and no client secret to store and rotate. A login is as
    strong as the person's mailbox. GitHub login would let the policy say "member of
    a GitHub team", but the `precogly` organization has no core-team team.
-3. **Who is let in.** As of 2026-12-06 the policy lists addresses from the
-   Terraform variable `access_emails`, so adding a person is an apply. Moving the
-   list to an Access group edited in the Cloudflare dashboard is open (Open
-   questions).
+3. **Who is let in** is the Zero Trust email list `lab-core-team`, edited in the
+   dashboard. Terraform finds it by name and the policy includes it, so adding a
+   person needs no apply, and only whoever edits the list needs the dashboard.
+   The token reads lists through its Zero Trust Read permission, which also lets
+   it read Gateway policies. Rejected: the addresses in a Terraform variable,
+   which made adding a person an apply.
 4. **Every hostname gets its own Access application, never a wildcard.** The domain
    is shared with personal projects outside the lab. Cloudflare documents how a
    wildcard ranks against a specific hostname only for private hostnames, not
@@ -836,11 +838,6 @@ in `docs/design.md` at `3920790`, the last commit of the numbered-decision versi
   names against its own `lab jobs`, and starts `lab-run`. The findings box gains no
   authority over the scanner. Rejected: SSM Run Command from the findings box, which
   gives the internet-facing box AWS authority over the scanner.
-- **Where does the list of people live?** An Access group edited in the Cloudflare
-  dashboard, which the policy references by name through the provider's
-  `cloudflare_zero_trust_access_group` data source, would take addresses out of
-  Terraform. People still log in with the emailed PIN; only whoever edits the group
-  needs the dashboard.
 - **What is an instance's config?** The R3 fields are a first guess. Per-instance
   state needs a key scheme, and creating instances needs to be something 2–3 people
   can do. Read before building: GOAD's Instances and Provisioning docs, and Preevy,

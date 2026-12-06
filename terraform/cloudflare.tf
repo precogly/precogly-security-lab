@@ -97,11 +97,33 @@ resource "cloudflare_zero_trust_access_identity_provider" "pin" {
   config     = {}
 }
 
+# Who Access lets in is a list kept in the dashboard, not in Terraform, so the
+# people on it change without an apply. Terraform finds it by name. Reading
+# lists needs the token's Zero Trust Read permission.
+data "cloudflare_zero_trust_lists" "email" {
+  account_id = var.cloudflare_account_id
+  type       = "EMAIL"
+}
+
+locals {
+  access_list_ids = [for list in data.cloudflare_zero_trust_lists.email.result : list.id if list.name == var.access_list]
+}
+
 resource "cloudflare_zero_trust_access_policy" "people" {
   account_id = var.cloudflare_account_id
   name       = "${var.project} people"
   decision   = "allow"
-  include    = [for address in var.access_emails : { email = { email = address } }]
+  include    = [{ email_list = { id = one(local.access_list_ids) } }]
+
+  lifecycle {
+    # A deleted or renamed list fails the plan here. Without the check the
+    # policy would get a null ID, and Cloudflare's answer to that is not
+    # documented.
+    precondition {
+      condition     = length(local.access_list_ids) == 1
+      error_message = "Expected one Zero Trust email list named \"${var.access_list}\", found ${length(local.access_list_ids)}. Create it in the dashboard (Zero Trust, My Team, Lists) or set access_list."
+    }
+  }
 }
 
 # Every path is behind Access, Precogly's /mcp and OAuth endpoints included. An

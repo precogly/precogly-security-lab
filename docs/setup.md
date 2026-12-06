@@ -28,9 +28,13 @@ Installing the lab, in order. The reasoning is in [`design.md`](design.md).
 3. Create an account API token with these permissions:
    - account-wide: **Cloudflare One Connector: cloudflared** Write, **Access:
      Apps and Policies** Write, and **Access: Organizations, Identity
-     Providers, and Groups** Write, for the PIN login method;
+     Providers, and Groups** Write, for the PIN login method; and **Zero
+     Trust** Read, to find the people list by name;
    - zone `benchshed.com` only: **DNS** Edit and **Zone** Read.
 4. Store the token: `envchain --set terraform-lab CLOUDFLARE_API_TOKEN`.
+5. Create the people list: Zero Trust, My Team, Lists, an **Emails** list named
+   `lab-core-team`, with your own address in it. Terraform's plan fails until it
+   exists.
 
 **AWS.** Nothing beyond the profile. Terraform creates everything else.
 
@@ -40,7 +44,6 @@ Installing the lab, in order. The reasoning is in [`design.md`](design.md).
 
 ```hcl
 cloudflare_account_id   = "..."                        # dashboard, account home
-access_emails           = ["you@example.com", "..."]   # who Access lets in
 operator_ssh_public_key = "ssh-ed25519 AAAA... you"    # contents of your .pub file
 ```
 
@@ -96,7 +99,7 @@ With `AWS_PROFILE` unset, add `--profile benchshed` to both `aws` commands.
 
 From your laptop, in a browser: `https://precogly.benchshed.com` asks for your
 email, mails a PIN, then shows Precogly's login. An address not in
-`access_emails` gets no PIN.
+`lab-core-team` gets no PIN.
 
 ```sh
 curl -sS -o /dev/null -w '%{http_code}\n' https://precogly.benchshed.com/   # 302, to Access's login
@@ -184,8 +187,9 @@ Follow it with `aws ssm get-command-invocation --command-id <id> --instance-id
 | Scanner box | `ssh scanner` |
 | Any box | `aws ssm start-session --target <instance id>` (`terraform output` lists them) |
 
-Adding a guest is adding their address to `access_emails` and applying. Only the
-Access policy changes.
+Adding a person is adding their address to the `lab-core-team` list in the
+Cloudflare dashboard (Zero Trust, My Team, Lists). No apply is needed, and they
+log in with an emailed PIN like everyone else.
 
 The boxes bill while running. Stop them when idle:
 
