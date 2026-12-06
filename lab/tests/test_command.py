@@ -24,12 +24,11 @@ from lab.command import (
     aws,
     docker,
     git,
-    secobserve,
     tailscale,
 )
 from lab.command.fake import FakeRunner
 
-TOKEN = "so-token-0123456789abcdef"
+TOKEN = "api-token-0123456789abcdef"
 
 
 def python(code: str, **kwargs: object) -> Command:
@@ -194,17 +193,25 @@ def test_an_unreachable_host_is_an_error() -> None:
 
 def test_dry_run_sends_reads_and_prints_writes(tmp_path: Path) -> None:
     inner, out = FakeRunner(), io.StringIO()
-    inner.respond("GET", "/api/products/", body='{"results": []}')
+    inner.respond("GET", "/api/runs/", body='{"results": []}')
     runner = DryRunRunner(inner, out)
+    auth = {"Authorization": f"Bearer {TOKEN}"}
 
-    secobserve.get(runner, "https://so", TOKEN, "/api/products/")
-    upload = secobserve.Upload(tmp_path / "report.json", service="zap-baseline")
-    counts = secobserve.submit(runner, "https://so", TOKEN, upload)
+    read = HttpRequest("GET", "https://store/api/runs/", Effect.READ, headers=auth)
+    write = HttpRequest(
+        "POST",
+        "https://store/api/import/",
+        Effect.WRITE,
+        headers=auth,
+        form={"service": "zap-baseline"},
+        file=("file", tmp_path / "report.json"),
+    )
+    assert runner.request(read).body == '{"results": []}'
+    runner.request(write)
 
     assert [r.method for r in inner.requests] == ["GET"]
-    assert counts == secobserve.Counts(new=0, updated=0, resolved=0)
     printed = out.getvalue()
-    assert printed.startswith("would send: POST https://so/api/import/")
+    assert printed.startswith("would send: POST https://store/api/import/")
     assert "service=zap-baseline" in printed
     assert TOKEN not in printed
 
@@ -218,7 +225,6 @@ def test_effects(tmp_path: Path) -> None:
         docker.build(tmp_path, dockerfile=tmp_path / "D", target="prod", tag="t:1"),
         docker.save("t:1", tmp_path / "t.tar"),
         *git.checkout("0" * 40, tmp_path / "src"),
-        secobserve.upload("https://so", TOKEN, secobserve.Upload(tmp_path, "j")),
     ]
     reads = [
         tailscale.status(),

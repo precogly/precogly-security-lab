@@ -50,16 +50,3 @@ def precogly_sha(runner: CommandRunner, region: str) -> str:
 
 def job_secret(runner: CommandRunner, name: str, region: str) -> str:
     return secret(runner, f"{PROJECT}/jobs/{name}", region)
-
-
-def secobserve_token(runner: CommandRunner, region: str) -> str:
-    """lab's SecObserve upload token (Upload role), written by the SecObserve box."""
-    return secret(runner, f"{PROJECT}/secobserve-upload-token", region)
-
-
-SECOBSERVE_ADMIN = f"{PROJECT}/secobserve-admin"
-
-
-def secobserve_admin_password(runner: CommandRunner, region: str) -> str:
-    """SecObserve's admin password, written by its box on a fresh database."""
-    return secret(runner, SECOBSERVE_ADMIN, region)

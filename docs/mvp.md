@@ -1,0 +1,113 @@
+# MVP
+
+The lab's MVP is one scanner, `trivy-backend`, running through `lab` into the lab's own
+findings store and shown in a findings app behind Cloudflare Access. SecObserve and
+Tailscale are both gone by the end of it.
+
+This order replaces D18's, which built the detection-results store first and moved
+scanner findings over last. The detection loop now waits until one scanner works end
+to end. Phase A's milestone, the cross-tenant harness finding #226, #227 or #405, is
+parked rather than dropped: the harness keeps its job definition and runs again once
+schemathesis moves to the store.
+
+## Steps
+
+Each step is its own branch, in this order.
+
+```text
+  4. delete SecObserve ──► 1. access (D17) ──► 2. store + upload ──► 3. findings app
+     done first              no dependency       trivy-backend         behind Access
+```
+
+Step 4 moved to the front on 2026-12-05. It was last so that SecObserve would hold
+the findings until the store could. Nothing reads the findings before step 3.
+Deleting SecObserve first also leaves one box fewer for step 1 to move off
+Tailscale. Its findings were exported before it was deleted. Until step 2, reports
+stay in the run's directory on the scanner box.
+
+### 1. Access: Cloudflare Access, SSM shells, and Tailscale removed
+
+Nothing here depends on the store, so it goes first.
+
+Before building, settle D17's prerequisites:
+
+- [x] Buy the domain, registered at Cloudflare (D17 open question 2): `benchshed.com`.
+- [x] Create the Zero Trust organization (Free plan), team `benchshed`. Login is the
+      email one-time PIN Cloudflare enables by default; no GitHub OAuth app.
+- [x] Choose the certificate scanners see (D17 open question 1): Caddy's
+      `tls internal`, with verification off in every TLS-speaking job and in
+      `cloudflared` toward the instance.
+- [x] Move the operator off the root access keys to IAM Identity Center, which SSM
+      needs: organization instance in us-east-1, user `alvin` with
+      AdministratorAccess, CLI profile `benchshed`. Terraform and `lab` pick it up
+      from `AWS_PROFILE=benchshed`; neither names a profile.
+- [ ] Deactivate the root access key, then delete it after a week with nothing
+      broken.
+
+Then:
+
+- [ ] Create the findings box with only `cloudflared` on it. D17 puts the tunnel there
+      so a compromised instance holds no tunnel credential; the box gets the findings
+      app in step 3.
+- [ ] Tunnel and Access application in Terraform, through the Cloudflare provider,
+      with a policy listing each guest's email address for `precogly.<domain>`.
+- [ ] `ssh <box>` over SSM Session Manager as a `ProxyCommand`.
+- [ ] Scanner box to the instance's Caddy on 443 over the VPC, allowed by a security
+      group rule. The instance lists both names in `ALLOWED_HOSTS`,
+      `CSRF_TRUSTED_ORIGINS` and Caddy's site addresses.
+- [ ] Remove Tailscale: `command/tailscale.py`, `lab open`, `command/clipboard.py`,
+      the tailnet lookups in `main.py` and `run.py`, and the tailnet steps in every
+      user-data script.
+
+Done when a guest reaches `precogly.<domain>` with an emailed one-time PIN and nothing
+installed, `ssh scanner` works with no inbound port open, and no box runs `tailscaled`.
+
+### 2. Store and upload
+
+- [ ] A findings table: run, job, commit, package, installed version, CVE, severity.
+- [ ] Parse Trivy's CycloneDX report. D14 chose CycloneDX for images because SARIF
+      loses which package a finding is in (787 results became 157 observations).
+- [ ] `lab run trivy-backend` writes to the store as the run's last step.
+
+Done when one `trivy-backend` run lands 786 findings, the count D14's spike got from
+the same CycloneDX report in SecObserve.
+
+### 3. Findings app
+
+- [ ] An API over the store.
+- [ ] Argus's `FindingsTable` and `DetailDrawer` over that API, at `findings.<domain>`.
+      Argus's Firebase auth and its `FleetTriage` model stay behind: the model is
+      shaped around a Dependabot alert and its fix PR.
+- [ ] The app verifies the JWT Access signs (`Cf-Access-Jwt-Assertion`) on every
+      request and takes the user from it.
+
+Done when a guest sees step 2's run in the app, and a request without a valid JWT is
+refused.
+
+### 4. Delete SecObserve
+
+- [x] Export what to keep with `lab findings` first: the history of semgrep, zap,
+      schemathesis and `trivy-frontend` goes with the box. 919 findings, plus the
+      newest nightly dump, kept outside the repository.
+- [x] CLI: `auth.py`, `findings.py`, `command/secobserve.py`, and the upload step in
+      `run.py`. Reports stay in the run's directory.
+- [x] `sarif.py` stays, less its SecObserve-specific parts. Semgrep and schemathesis
+      need the same preparation when they move to the store.
+- [x] Terraform: `secobserve.tf`, its user-data script, and the nightly S3 backup.
+- [x] README and `docs/setup.md` stop describing SecObserve. Tailscale goes in step 1.
+- [ ] Empty the backup bucket by hand, then apply. The bucket has no `force_destroy`,
+      so the apply cannot delete it while it holds versions.
+
+Done when `terraform plan` shows no SecObserve resources and `lab run --all` finishes
+with no SecObserve to talk to.
+
+## After the MVP
+
+One item at a time, each its own branch:
+
+1. A second upload of the same report gives 0 new, all updated, 0 resolved. The
+   new/updated/resolved lifecycle starts here.
+2. `trivy-frontend`, then semgrep, schemathesis and zap, one per branch.
+3. The detection loop: MCP tool-call events in OCSF from Precogly, hand-written
+   indirect-injection cases, and Sigma rules scored against them.
+4. Starting a run from the app.

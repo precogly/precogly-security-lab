@@ -181,6 +181,6 @@ report      = "report.cdx.json"
 
 
 def test_a_parser_name_is_an_unknown_key(tmp_path: Path) -> None:
-    # SecObserve detects the parser from the report, so naming one is a mistake.
+    # The format is detected from the report, so naming a parser is a mistake.
     with pytest.raises(JobError, match="unknown keys"):
         load_job(write(tmp_path, ZAP + 'scan_type = "ZAP Scan"\n'))
