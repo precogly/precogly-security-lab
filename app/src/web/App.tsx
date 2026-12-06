@@ -1,20 +1,24 @@
-// The jobs as tabs across the top; a job opens on its latest run, and a picker
-// reaches its earlier ones. The job and run are kept in the URL
-// (?job=semgrep&run=<run id>), so a link opens the same view and the back
-// button returns to the previous one.
+// The sections as tabs across the top. A section opens on its tools' latest
+// runs in one table; a chip narrows it to one tool, which brings that tool's run
+// picker and its charts across runs. The section, tool and run are kept in the
+// URL (?section=code&tool=semgrep&run=<run id>), so a link opens the same view
+// and the back button returns to the previous one.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { SECTIONS, type LabJob, type RunRequest, type Scan } from "../shared/types.ts";
+import { SECTIONS, type LabJob, type RunRequest, type Scan, type Section } from "../shared/types.ts";
 import { CodeRun } from "@/components/CodeRun";
 import { PackageRun } from "@/components/PackageRun";
 import { RequestStatus } from "@/components/RequestStatus";
 import { RunDialog } from "@/components/RunDialog";
 import { RunHeader } from "@/components/RunHeader";
-import { TopBar, type JobTab } from "@/components/TopBar";
+import { TopBar, type SectionTab } from "@/components/TopBar";
+import { RunCharts } from "@/components/charts/RunCharts";
 import { getJson } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 interface View {
-  job: string | null;
+  section: string | null;
+  tool: string | null;
   run: string | null;
 }
 
@@ -25,7 +29,8 @@ const DISMISSED = "dismissed-run-request";
 
 function readUrl(): View {
   const params = new URLSearchParams(window.location.search);
-  return { job: params.get("job"), run: params.get("run") };
+  // ?job= is how links read before sections; it names a tool.
+  return { section: params.get("section"), tool: params.get("tool") ?? params.get("job"), run: params.get("run") };
 }
 
 export function App() {
@@ -69,61 +74,92 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, [loadScans]);
 
-  // A tab for each job with a run, labelled as its definition says. A job the
-  // worker has not published (its lab predates titles, or it was removed) keeps
-  // its name, and goes under Images or Code by what it stores.
-  const tabs = useMemo((): JobTab[] => {
+  // Each tool with a run, labelled and placed as its definition says. A tool
+  // the worker has not published (its lab predates titles, or it was removed)
+  // keeps its name, and goes under Images or Code by what it stores.
+  const tools = useMemo(() => {
     const defined = new Map(labJobs.map((j) => [j.name, j]));
     const latest = new Map<string, Scan>();
     // Newest first, so the first scan of a job is its latest.
     for (const s of scans ?? []) if (!latest.has(s.job)) latest.set(s.job, s);
-    const order = SECTIONS.map(([id]) => id);
     return [...latest.values()]
       .map((s) => ({
         name: s.job,
         title: defined.get(s.job)?.title ?? s.job,
         section: defined.get(s.job)?.section ?? (s.kind === "code" ? "code" : "image"),
-        urgent: s.bySeverity.critical + s.bySeverity.high,
+        latest: s,
       }))
-      .sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section) || a.title.localeCompare(b.title));
+      .sort((a, b) => a.title.localeCompare(b.title));
   }, [scans, labJobs]);
-  const jobs = tabs.map((t) => t.name);
-  const title = (name: string) => labJobs.find((j) => j.name === name)?.title ?? name;
+  const titleOf = useCallback(
+    (name: string) => labJobs.find((j) => j.name === name)?.title ?? name,
+    [labJobs],
+  );
 
-  // A job or run the URL names but the store lacks falls back to the first job
-  // and its latest run. The API lists scans newest first.
-  const job = view.job && jobs.includes(view.job) ? view.job : (jobs[0] ?? null);
-  const runs = useMemo(() => (scans ?? []).filter((s) => s.job === job), [scans, job]);
-  const current = runs.find((s) => s.runId === view.run) ?? runs[0] ?? null;
+  const tabs: SectionTab[] = SECTIONS.map(([id, label]) => {
+    const own = tools.filter((t) => t.section === id);
+    return {
+      id,
+      label,
+      present: own.length > 0,
+      urgent: own.reduce((n, t) => n + t.latest.bySeverity.critical + t.latest.bySeverity.high, 0),
+    };
+  })
+    .filter((t) => t.present)
+    .map(({ present: _, ...t }) => t);
+
+  // A section, tool or run the URL names but the store lacks falls back: to the
+  // tool's own section, then the first section; to all its tools; to the
+  // tool's latest run.
+  const named = tools.find((t) => t.name === view.tool);
+  const section: Section | null =
+    tabs.find((t) => t.id === view.section)?.id ?? named?.section ?? tabs[0]?.id ?? null;
+  const inSection = useMemo(() => tools.filter((t) => t.section === section), [tools, section]);
+  // A section with one tool is that tool: its picker and charts show at once.
+  const tool = (named && named.section === section ? named : undefined) ?? (inSection.length === 1 ? inSection[0] : undefined);
+  const runs = useMemo(() => (scans ?? []).filter((s) => s.job === tool?.name), [scans, tool?.name]);
+  const current = tool ? (runs.find((s) => s.runId === view.run) ?? runs[0] ?? null) : null;
+
+  // The runs the table shows: the chosen run of one tool, or each tool's latest.
+  // Memoised because the run views fetch whenever this list changes. One table
+  // holds one kind of finding, so a section mixing kinds shows the first kind's.
+  const shown = useMemo(() => {
+    const all = current ? [current] : inSection.map((t) => t.latest);
+    return all.filter((s) => s.kind === all[0]?.kind);
+  }, [current, inSection]);
+  const kind = shown[0]?.kind;
 
   const go = (next: View) => {
     const params = new URLSearchParams();
-    if (next.job) params.set("job", next.job);
+    if (next.section) params.set("section", next.section);
+    if (next.tool) params.set("tool", next.tool);
     if (next.run) params.set("run", next.run);
     window.history.pushState(null, "", `?${params}`);
     setView(next);
   };
 
+  const sectionLabel = SECTIONS.find(([id]) => id === section)?.[1];
   useEffect(() => {
-    document.title = job ? `${title(job)} · Precogly lab` : "Precogly lab";
+    const here = tool ? tool.title : sectionLabel;
+    document.title = here ? `${here} · Precogly lab` : "Precogly lab";
   });
 
   return (
     <div className="min-h-screen">
       <TopBar
         tabs={tabs}
-        job={job}
-        onJob={(j) => go({ job: j, run: null })}
+        section={section}
+        onSection={(s) => go({ section: s, tool: null, run: null })}
         email={me}
         actions={<RunDialog disabled={active} scans={scans ?? []} onQueued={setRequest} />}
       />
       {request && request.id !== dismissed && (
         <RequestStatus
           request={request}
-          title={title}
+          title={titleOf}
           onOpenRun={(runId) => {
             const scan = scans?.find((s) => s.runId === runId);
-            if (scan) go({ job: scan.job, run: runId });
+            if (scan) go({ section: null, tool: scan.job, run: runId });
           }}
           onDismiss={() => {
             localStorage.setItem(DISMISSED, String(request.id));
@@ -134,17 +170,82 @@ export function App() {
       {error && <div className="border-b bg-destructive/10 px-8 py-2 font-mono text-xs text-destructive">{error}</div>}
       <main className="mx-auto max-w-7xl px-8 py-6">
         {scans?.length === 0 && <p className="text-sm text-muted-foreground">No runs in the store yet.</p>}
-        {current && (
+        {section && (
           <>
-            <RunHeader title={title(current.job)} runs={runs} current={current} onRun={(s) => go({ job: s.job, run: s.runId })} />
-            {current.kind === "code" ? (
-              <CodeRun key={current.job} scan={current} onError={onError} />
-            ) : (
-              <PackageRun key={current.job} scan={current} onError={onError} />
+            <h1 className="text-xl font-semibold">{sectionLabel}</h1>
+            {inSection.length > 1 && (
+              <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Tools">
+                <Chip active={!tool} onClick={() => go({ section, tool: null, run: null })}>
+                  All tools
+                  <Count n={inSection.reduce((n, t) => n + t.latest.findingCount, 0)} />
+                </Chip>
+                {inSection.map((t) => (
+                  <Chip
+                    key={t.name}
+                    active={tool?.name === t.name}
+                    onClick={() => go({ section, tool: t.name, run: null })}
+                  >
+                    {t.title}
+                    <Count n={t.latest.findingCount} />
+                  </Chip>
+                ))}
+              </div>
             )}
           </>
+        )}
+        {tool && current && (
+          <div className="mt-5">
+            <RunHeader
+              title={tool.title}
+              runs={runs}
+              current={current}
+              onRun={(s) => go({ section, tool: s.job, run: s.runId })}
+            />
+            <RunCharts
+              job={tool.name}
+              runs={runs}
+              current={current.runId}
+              onRun={(runId) => go({ section, tool: tool.name, run: runId })}
+              onError={onError}
+            />
+          </div>
+        )}
+        {!tool && inSection.length > 1 && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Each tool's latest run, with new and gone against that tool's previous run. Choose a tool for
+            its earlier runs and its charts across runs.
+          </p>
+        )}
+        {shown.length > 0 && (
+          <div className="mt-5">
+            {kind === "code" ? (
+              <CodeRun key={section} scans={shown} titleOf={titleOf} onError={onError} />
+            ) : (
+              <PackageRun key={section} scans={shown} titleOf={titleOf} onError={onError} />
+            )}
+          </div>
         )}
       </main>
     </div>
   );
+}
+
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors",
+        active ? "border-primary bg-primary/10 font-medium text-primary" : "bg-card hover:border-ring/40",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Count({ n }: { n: number }) {
+  return <span className="font-mono text-xs text-muted-foreground tabular-nums">{n}</span>;
 }

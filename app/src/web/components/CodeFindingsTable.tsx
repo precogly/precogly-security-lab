@@ -10,7 +10,8 @@ import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { SeverityBadge } from "./SeverityBadge";
 
-export type CodeRow = CodeFinding & Partial<Pick<RunCodeFinding, "isNew" | "firstSeen">>;
+/** A code finding, with the tool that reported it when a table spans several. */
+export type CodeRow = CodeFinding & Partial<Pick<RunCodeFinding, "isNew" | "firstSeen">> & { tool?: string };
 
 function SortHead({
   label,
@@ -48,12 +49,14 @@ export function CodeFindingsTable({
   empty,
   sort,
   onSort,
+  showTool = false,
 }: {
   findings: CodeRow[];
   onSelect: (f: CodeRow) => void;
   empty: string;
   sort?: CodeSort;
   onSort?: (s: CodeSort) => void;
+  showTool?: boolean;
 }) {
   if (findings.length === 0) {
     return <div className="p-12 text-center text-sm text-muted-foreground">{empty}</div>;
@@ -65,6 +68,7 @@ export function CodeFindingsTable({
       <TableHeader>
         <TableRow>
           <SortHead label="Severity" sortKey="severity" className="w-28" {...head} />
+          {showTool && <TableHead className="w-36">Tool</TableHead>}
           <SortHead label="Rule" sortKey="rule" className="w-64" {...head} />
           <SortHead label="Location" sortKey="location" className="w-80" {...head} />
           <TableHead>Message</TableHead>
@@ -74,7 +78,7 @@ export function CodeFindingsTable({
       <TableBody>
         {findings.map((f) => (
           <TableRow
-            key={f.key}
+            key={`${f.tool ?? ""}:${f.key}`}
             className="cursor-pointer"
             tabIndex={0}
             onClick={() => onSelect(f)}
@@ -88,6 +92,7 @@ export function CodeFindingsTable({
             <TableCell>
               <SeverityBadge severity={f.severity} />
             </TableCell>
+            {showTool && <TableCell className="truncate text-xs text-muted-foreground">{f.tool}</TableCell>}
             <TableCell className="overflow-hidden">
               <div className="flex items-center gap-2">
                 <span className="truncate font-mono text-sm" title={f.rule}>

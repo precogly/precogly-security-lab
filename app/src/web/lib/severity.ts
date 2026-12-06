@@ -26,11 +26,11 @@ export function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** Solid fills, for bars and tile accents. */
+/** Solid fills, for bars and tile accents: the charts' colours (index.css). */
 export const SEVERITY_BG: Record<Severity, string> = {
-  critical: "bg-red-600",
-  high: "bg-orange-500",
-  medium: "bg-amber-500",
-  low: "bg-blue-500",
-  unknown: "bg-zinc-400",
+  critical: "bg-(--sev-critical)",
+  high: "bg-(--sev-high)",
+  medium: "bg-(--sev-medium)",
+  low: "bg-(--sev-low)",
+  unknown: "bg-(--sev-unknown)",
 };

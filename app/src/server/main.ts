@@ -10,6 +10,7 @@ import {
   listLabJobs,
   listScans,
   requestRun,
+  runChanges,
   runCodeFindings,
   runFindings,
 } from "./store.ts";
@@ -38,6 +39,7 @@ export function app(verify: Verify, db: pg.Pool, root = "dist/web"): Hono<Env> {
     c.json(await runCodeFindings(db, c.req.param("runId"), c.req.param("job"))),
   );
   app.get("/api/jobs", async (c) => c.json(await listLabJobs(db)));
+  app.get("/api/jobs/:job/changes", async (c) => c.json(await runChanges(db, c.req.param("job"))));
   app.get("/api/run-requests/latest", async (c) => c.json(await latestRunRequest(db)));
   app.post("/api/run-requests", async (c) => {
     // A cross-site form can send only form encodings and text/plain, so

@@ -24,7 +24,7 @@ export function location(f: CodeFinding): string {
 }
 
 /** Everything but the severity filter, so the tiles can count each severity. */
-export function filterCodeExceptSeverity(findings: RunCodeFinding[], filters: CodeFilters): RunCodeFinding[] {
+export function filterCodeExceptSeverity<F extends RunCodeFinding>(findings: F[], filters: CodeFilters): F[] {
   const needle = filters.search.trim().toLowerCase();
   return findings.filter(
     (f) =>
@@ -37,7 +37,7 @@ export function filterCodeExceptSeverity(findings: RunCodeFinding[], filters: Co
   );
 }
 
-export function applyCodeFilters(findings: RunCodeFinding[], filters: CodeFilters): RunCodeFinding[] {
+export function applyCodeFilters<F extends RunCodeFinding>(findings: F[], filters: CodeFilters): F[] {
   const rest = filterCodeExceptSeverity(findings, filters);
   return filters.severities.size === 0 ? rest : rest.filter((f) => filters.severities.has(f.severity));
 }
@@ -61,7 +61,7 @@ const COMPARE: Record<CodeSortKey, (a: RunCodeFinding, b: RunCodeFinding) => num
   firstSeen: (a, b) => b.firstSeen.localeCompare(a.firstSeen),
 };
 
-export function sortCode(findings: RunCodeFinding[], sort: CodeSort): RunCodeFinding[] {
+export function sortCode<F extends RunCodeFinding>(findings: F[], sort: CodeSort): F[] {
   const sign = sort.descending ? -1 : 1;
   // Ties fall back to severity, location, then the key, so the order is total.
   return [...findings].sort(

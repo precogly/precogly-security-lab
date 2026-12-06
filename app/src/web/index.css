@@ -149,3 +149,38 @@
 
   --animate-fade-in-up: fade-in-up 0.4s ease-out both;
 }
+
+/* Chart colours, checked with the dataviz skill's validate_palette.js against
+   each mode's card surface (light #fdfdfe, dark #0d1019) on 2026-12-06.
+   1. Severity, critical to low: passes every check. Medium in light, and high
+      in dark, are under 3:1 against the card, so each chart has a legend and
+      a tooltip, and the table below it lists the same findings.
+   2. Unknown stays grey and fails the chroma floor on purpose: it is a missing
+      rating, and a hue would read as a fifth severity.
+   3. The dark steps are not the light ones made lighter: red, orange and yellow
+      inside the dark band (L 0.48 to 0.70) only separated with the high step
+      darker than critical. Found by searching OKLCH steps with the validator.
+   4. New and gone are a diverging pair, red against blue. */
+:root {
+  --sev-critical: #991b1b;
+  --sev-high: #ea580c;
+  --sev-medium: #ddaa06;
+  --sev-low: #3b82f6;
+  --sev-unknown: #a1a1aa;
+  --change-new: #dc2626;
+  --change-gone: #2563eb;
+  /* Two steps of one hue: the part of a bar with a fix, and the rest. */
+  --part-strong: #2563eb;
+  --part-weak: #93c5fd;
+}
+.dark {
+  --sev-critical: #ff5a66;
+  --sev-high: #a63c0c;
+  --sev-medium: #c0851f;
+  --sev-low: #3b82f6;
+  --sev-unknown: #71717a;
+  --change-new: #ff5a66;
+  --change-gone: #3b82f6;
+  --part-strong: #3b82f6;
+  --part-weak: #1e3a8a;
+}

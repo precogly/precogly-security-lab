@@ -805,16 +805,27 @@ is in `app/`.
    a replaced box redeploys it. The operator runs it through SSM Run Command.
    Rejected: an image in GHCR or ECR, which needs a CI workflow or a push from the
    laptop for a rollback the lab does not need yet.
-6. **What it shows.** The jobs are tabs across the top, under the section each
-   job's definition names: Images, Code, Running app. A tab carries the job's
-   `title` and its latest run's critical and high count; the job's name heads its
-   page. A job opens on its latest run; a run picker lists its earlier runs, newest first, with their counts. The
-   job and run are in the URL (`?job=semgrep&run=<run id>`), so a link opens the
-   same view. Tools that keep history put it behind the thing scanned: SonarQube
-   Cloud lists a project's analyses on a separate Activity page, and GitHub code
-   scanning opens on the default branch and has no view per scan (their docs,
-   2026-12-06). Rejected: a sidebar listing every run, which shows each job once
-   per run and grows without end.
+6. **What it shows.** The sections are tabs across the top: Images, Code, Running
+   app, and later the agents'. A job's definition names its section. Sections grow
+   slowly while tools keep being added, so a tab per tool would not stay usable;
+   rejected for that reason: a tab per job, which this app had until 2026-12-06.
+   Within a section, a tool's findings take the same shape as its neighbours',
+   because the section groups them by what they look at: Semgrep and Trivy's
+   config checks both report a rule matched at a place in the source; the Trivy
+   image jobs both report a vulnerable package. So a section is one table across
+   its tools, with a Tool column and a chip per tool carrying its count. Choosing
+   one chip narrows the table to that tool, and only then does the run picker
+   appear, listing that tool's runs newest first.
+
+   Runs belong to a tool, so "new" and "gone" are worked out per tool, each run
+   against that tool's previous run, and the section shows each tool's latest
+   run. The section, the tool and the run are in the URL
+   (`?section=code&tool=semgrep&run=<run id>`), so a link opens the same view.
+   Tools that keep history put it behind the thing scanned: SonarQube Cloud lists
+   a project's analyses on a separate Activity page, and GitHub code scanning
+   opens on the default branch and has no view per scan (their docs, 2026-12-06).
+   Rejected: a sidebar listing every run, which shows each job once per run and
+   grows without end.
 
    For a run: counts per severity (each a filter), new and gone since the previous
    run, search, sortable columns, CSV export of the filtered rows, and a detail
@@ -825,13 +836,46 @@ is in `app/`.
    under a thousand rows, so the API sends them all and the browser filters.
    References render as links only for http and https, since they come from
    scanner reports.
-7. **What it leaves out,** from a survey of Dependency-Track, DefectDojo, SecObserve,
+7. **Charts,** above the table. Chosen from a
+   survey of GitHub's security overview, GitLab's security dashboard,
+   Dependency-Track, DefectDojo, Snyk, SonarQube, Semgrep's platform and
+   SecObserve (their docs, 2026-12-06). Four ideas recur across them: open
+   findings over time by severity, new against closed per period, the age of open
+   findings, and a top ten by CWE, rule or advisory. Three of those fit what the
+   store holds:
+   1. **New and gone per run,** bars above and below a zero line, as GitHub's
+      alert activity graph shows new and closed. It answers "did this run make
+      things better", and works from a tool's second run. It shows once a chip
+      picks one tool, because runs belong to a tool and a column is a run.
+   2. **Open findings by severity per run,** stacked bars. The x axis is the run,
+      not the date, as SonarQube's activity graph puts one point per analysis:
+      with two to five irregular runs per tool (2026-12-06), a date axis would
+      imply findings between runs that were never measured. It shows beside the
+      chart above. Clicking a column in either opens that run.
+   3. **Top ten by weakness,** horizontal bars: CWE and OWASP category for code,
+      and for packages the packages with the most findings, split by whether a
+      fix exists. It says where a fix removes the most, from a single run, so
+      it ranks what the table shows: one tool's run or the whole section's.
+
+   Left out: age of open findings, which first-seen dates only measure to the
+   nearest run, so it waits for scheduled runs; mean time to remediate and net
+   resolve rate, which are noise over a few runs; and charts built on triage
+   states, SLAs or many projects, which the store does not have. The tiles
+   already give the current count by severity, which every surveyed tool shows
+   as a pie or donut.
+
+8. **What it leaves out,** from a survey of Dependency-Track, DefectDojo, SecObserve,
    Snyk, Harbor, OSV-Scanner and Dependabot (2026-12-06): exploit signals (EPSS, the
    KEV list), which need new data; triage states with a required comment, which need
-   writes; and a trend chart across runs.
+   writes.
 
 What it costs:
 
+- Severities do not mean the same across tools: Semgrep's is the rule's level,
+  Trivy's an advisory's rating. A section sorted by severity mixes the two, so
+  the Tool column stays visible.
+- A section's API returns its tools' latest runs together, a query per section
+  rather than per run.
 - A `t3.small` builds the bundle; a build that runs out of memory is a reason to
   move the build off the box, not to grow it.
 - The findings box's clock has to be synced for JWT checks: Ubuntu's NTS pools in
