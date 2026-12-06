@@ -1,6 +1,6 @@
-# The network both Phase A boxes sit in: the Precogly instance and the scanner
-# box. Nothing here is specific to either — this file is only addressing and
-# routing.
+# The network the lab's boxes sit in: the Precogly instance, the scanner box
+# and the findings box. Nothing here is specific to any of them; this file is
+# only addressing and routing.
 #
 # One public subnet, one AZ:
 #
@@ -11,11 +11,12 @@
 #             10.0.128.0/20 and 10.0.144.0/20, leaving a wide gap so a
 #             subnet's tier stays readable from its address.
 #
-# Public because both boxes only ever dial out (Tailscale, packages, images),
-# and an internet gateway gives them that for free where a NAT gateway costs
-# ~$32/mo. "Public" here means only that the route table has a default route
-# to the internet gateway. Whether anything can come *in* is the security
-# groups' answer, and they have no inbound rules (security_group.tf). The cost:
+# Public because every box only dials out to the internet (cloudflared's
+# tunnel, packages, images), and an internet gateway gives them that for free
+# where a NAT gateway costs ~$32/mo. "Public" here means only that the route
+# table has a default route to the internet gateway. Whether anything can come
+# *in* is the security groups' answer: they admit only other boxes in the VPC
+# (security_group.tf). The cost:
 # a security group is then the one thing between a box and the internet, where
 # a private subnet would add the route table as a second.
 #
@@ -25,11 +26,13 @@
 resource "aws_vpc" "main" {
   cidr_block = var.vpc_cidr
 
-  # On by default, written out because the boxes resolve package mirrors,
-  # Docker Hub and Tailscale's servers through the VPC resolver. Hostnames
-  # (enable_dns_hostnames) are not needed: people and scanners use MagicDNS
-  # names, never AWS ones.
-  enable_dns_support = true
+  # Both on because the private zone (private_dns.tf) answers only in a VPC
+  # with both set: Route 53's "Considerations when working with a private
+  # hosted zone" names enableDnsHostnames and enableDnsSupport. Support is the
+  # default; hostnames is not. Without it the instance's name would resolve
+  # publicly, to the tunnel, from inside the VPC as well.
+  enable_dns_support   = true
+  enable_dns_hostnames = true
 
   tags = { Name = var.project }
 }

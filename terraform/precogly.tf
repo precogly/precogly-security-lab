@@ -1,14 +1,11 @@
 # The Precogly instance: one EC2 running Precogly as its AWS guide deploys it,
-# so behaviour seen here is behaviour users of the guide would see. Joined to
-# the tailnet as tag:precogly. People and the scanner box reach it at
-# https://<instance_name>.<tailnet_domain>; nothing reaches it from the
-# internet.
+# so behaviour seen here is behaviour users of the guide would see. Everyone
+# reaches it at https://<precogly_hostname>.<domain>: people through the tunnel
+# (cloudflare.tf), the scanner box directly over the VPC (private_dns.tf).
+# Nothing reaches it from the internet.
 #
 # Phase A has one instance, written out literally. When there is a second,
 # this file becomes a module called once per instance, each with its own state.
-#
-# Setup that Terraform does not do (the tailnet policy, MagicDNS and HTTPS, the
-# auth key) is in docs/setup.md.
 
 # The commit the instance deploys, resolved from the branch on every plan, so
 # the lab follows the branch with no bump step to forget. Both boxes use this
@@ -53,23 +50,9 @@ resource "aws_ssm_parameter" "precogly_sha" {
   value       = local.precogly_sha
 }
 
-# Terraform creates the secret empty and never writes a value, so the auth key
-# never passes through Terraform state. It is filled by hand after apply; the
-# instance reads it at first boot.
-#
-# recovery_window_in_days = 0 deletes at once on destroy. The key is spent at
-# first boot and a new one is minted for every new box, so there is nothing to
-# recover, and a recovery window would block re-creating a secret of the same
-# name for a week after every destroy.
-resource "aws_secretsmanager_secret" "precogly_authkey" {
-  name                    = "${var.project}/precogly-authkey"
-  description             = "One-off, pre-approved Tailscale auth key tagged tag:precogly. Read at the instance's first boot only."
-  recovery_window_in_days = 0
-}
-
-# The instance's role: read its own auth key and overwrite it once spent, and
-# be reachable by SSM Session Manager so a shell needs no SSH key and no inbound
-# rule.
+# The instance's role: SSM Session Manager alone, so a shell needs no SSH key
+# and no inbound rule. It reads no secret. The target is the box most likely to
+# be compromised, so it holds nothing worth stealing beyond its own database.
 resource "aws_iam_role" "precogly" {
   name = "${var.project}-precogly"
 
@@ -79,26 +62,6 @@ resource "aws_iam_role" "precogly" {
       Effect    = "Allow"
       Principal = { Service = "ec2.amazonaws.com" }
       Action    = "sts:AssumeRole"
-    }]
-  })
-}
-
-# PutSecretValue lets the box overwrite its key with a placeholder after
-# joining (see the user data). Scoped to this one secret, the most a
-# compromised instance can do with it is write junk into its own spent key.
-resource "aws_iam_role_policy" "precogly_authkey" {
-  name = "own-authkey"
-  role = aws_iam_role.precogly.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = [
-        "secretsmanager:GetSecretValue",
-        "secretsmanager:PutSecretValue",
-      ]
-      Resource = aws_secretsmanager_secret.precogly_authkey.arn
     }]
   })
 }
@@ -136,8 +99,8 @@ resource "aws_instance" "precogly" {
   iam_instance_profile   = aws_iam_instance_profile.precogly.name
 
   # A public address so the box can dial out through the internet gateway with
-  # no NAT. It accepts nothing on it: the security group has no inbound rules,
-  # and Caddy is bound to the Tailscale address only.
+  # no NAT. Nothing reaches the box on that address: the security group admits
+  # only the scanner and findings boxes' groups, inside the VPC.
   associate_public_ip_address = true
 
   # IMDSv2 only. A request forged through the app (an SSRF, which is exactly
@@ -160,12 +123,8 @@ resource "aws_instance" "precogly" {
   }
 
   user_data = templatefile("${path.module}/precogly-user-data.sh.tftpl", {
-    region             = var.region
-    authkey_secret_arn = aws_secretsmanager_secret.precogly_authkey.arn
-    tailscale_hostname = var.instance_name
-    tailscale_tag      = "tag:precogly"
-    tailnet_domain     = var.tailnet_domain
-    precogly_ref       = local.precogly_sha
+    fqdn         = local.precogly_fqdn
+    precogly_ref = local.precogly_sha
   })
 
   # User data runs only at first boot, so an edit that did not replace the
@@ -178,11 +137,10 @@ resource "aws_instance" "precogly" {
 
   lifecycle {
     # A new AMI would replace the instance, and with it the database, on the
-    # next apply after Canonical publishes one. Replacement also needs a fresh
-    # auth key and the old node removed from the tailnet by hand. So image
-    # updates are deliberate: `terraform apply -replace=aws_instance.precogly`.
+    # next apply after Canonical publishes one. So image updates are
+    # deliberate: `terraform apply -replace=aws_instance.precogly`.
     ignore_changes = [ami]
   }
 
-  tags = { Name = "${var.project}-${var.instance_name}" }
+  tags = { Name = "${var.project}-precogly" }
 }

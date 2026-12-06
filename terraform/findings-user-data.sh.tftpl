@@ -1,0 +1,66 @@
+#!/bin/bash
+# Findings box first boot: cloudflared, running the lab's tunnel. Rendered by
+# templatefile() in findings.tf.
+#
+# templatefile() interpolates every dollar-brace, comments included, so the
+# script below never uses that form.
+set -euo pipefail
+
+# shellcheck disable=SC2154 # assigned by templatefile(), not by the shell
+REGION="${region}"
+# shellcheck disable=SC2154
+TOKEN_SECRET="${token_secret_arn}"
+
+export DEBIAN_FRONTEND=noninteractive
+
+# cloudflared from Cloudflare's own repository, unpinned, as Tailscale was: it
+# is the only way people reach the lab, and a stale one is worse than an
+# unannounced upgrade. The `any` suite is the one Cloudflare recommends for
+# every Debian-based release (pkg.cloudflare.com, read 2026-12-05).
+install -d -m 755 /usr/share/keyrings
+curl -fsSLo /usr/share/keyrings/cloudflare-main.gpg https://pkg.cloudflare.com/cloudflare-main.gpg
+echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
+  > /etc/apt/sources.list.d/cloudflared.list
+apt-get update
+apt-get install -y cloudflared
+
+snap install aws-cli --classic
+
+# The token goes to a root-only file and reaches cloudflared through
+# --token-file (cloudflared 2025.4.0 and later), so it never appears on a
+# command line or in `systemctl show`.
+install -d -m 700 /etc/cloudflared
+install -m 600 /dev/null /etc/cloudflared/token
+aws secretsmanager get-secret-value --region "$REGION" --secret-id "$TOKEN_SECRET" \
+  --query SecretString --output text > /etc/cloudflared/token
+
+# A unit of our own rather than `cloudflared service install`, which takes the
+# token as an argument and writes it into the unit file.
+cat > /etc/systemd/system/cloudflared.service <<'UNIT'
+[Unit]
+Description=cloudflared: the lab's tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run --token-file /etc/cloudflared/token
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now cloudflared
+
+# Up means connected to Cloudflare, not just started. Two minutes is arbitrary;
+# a healthy tunnel registers in seconds.
+deadline=$((SECONDS + 120))
+until journalctl -u cloudflared --no-pager | grep -q "Registered tunnel connection"; do
+  if ((SECONDS >= deadline)); then
+    echo "cloudflared did not register a connection; see: journalctl -u cloudflared" >&2
+    exit 1
+  fi
+  sleep 5
+done
+echo "findings box is up; the tunnel is connected"

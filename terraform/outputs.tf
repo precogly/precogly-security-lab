@@ -1,6 +1,6 @@
 output "precogly_url" {
-  description = "Where people and the scanner box reach Precogly, over the tailnet."
-  value       = "https://${var.instance_name}.${var.tailnet_domain}"
+  description = "Where people (through Cloudflare Access) and the scanner box (over the VPC) reach Precogly."
+  value       = "https://${local.precogly_fqdn}"
 }
 
 output "precogly_instance_id" {
@@ -9,14 +9,11 @@ output "precogly_instance_id" {
 }
 
 output "scanner_instance_id" {
-  description = "For SSM, when Tailscale SSH is not up yet. Otherwise `ssh ubuntu@scanner` over the tailnet."
+  description = "The scanner box. `ssh scanner` finds it by its Name tag (docs/setup.md); this is for `aws ssm start-session` when SSH is not set up."
   value       = aws_instance.scanner.id
 }
 
-output "authkey_secret_ids" {
-  description = "Secrets to fill with a fresh Tailscale auth key after apply (docs/setup.md, Auth keys)."
-  value = {
-    precogly = aws_secretsmanager_secret.precogly_authkey.name
-    scanner  = aws_secretsmanager_secret.scanner_authkey.name
-  }
+output "findings_instance_id" {
+  description = "The findings box, where cloudflared runs. For `aws ssm start-session --target`."
+  value       = aws_instance.findings.id
 }
