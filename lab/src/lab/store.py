@@ -31,7 +31,9 @@ SECRET = f"{aws.PROJECT}/findings-db"
 
 _SCAN_COLUMNS = "run_id, job, precogly_sha, tool, started, finished"
 _FINDING_COLUMNS = (
-    "run_id, job, vulnerability, purl, package, version, severity, severity_source"
+    "run_id, job, vulnerability, purl, package, version, severity, severity_source, "
+    "status, fixed_version, title, description, cvss_score, cvss_vector, "
+    "cvss_source, cwe, published, primary_url, refs"
 )
 
 
@@ -97,11 +99,29 @@ def script(scan: Scan, findings: Sequence[Finding]) -> str:
                 f.version,
                 f.severity,
                 f.severity_source,
+                f.status,
+                f.fixed_version,
+                f.title,
+                f.description,
+                str(f.cvss.score) if f.cvss else None,
+                f.cvss.vector if f.cvss else None,
+                f.cvss.source if f.cvss else None,
+                _array(f.cwe),
+                f.published,
+                f.primary_url,
+                _array(f.refs),
             )
             for f in findings
         ],
     )
     return out.getvalue()
+
+
+def _array(values: Sequence[str]) -> str:
+    """A Postgres text[] literal. Each element is double-quoted with `\\` and
+    `"` escaped, so commas, braces and the word NULL stay text."""
+    quoted = (v.replace("\\", "\\\\").replace('"', '\\"') for v in values)
+    return "{" + ",".join(f'"{v}"' for v in quoted) + "}"
 
 
 def _rows(out: io.StringIO, rows: list[tuple[str | None, ...]]) -> None:

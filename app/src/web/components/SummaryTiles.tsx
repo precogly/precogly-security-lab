@@ -1,0 +1,100 @@
+// The counts above the table. A severity tile filters to that severity; the
+// fix, new and gone tiles switch their own filter or view.
+
+import type { ReactNode } from "react";
+import { SEVERITIES, type Severity } from "../../shared/types.ts";
+import { SEVERITY_BG, capitalize } from "@/lib/severity";
+import { cn } from "@/lib/utils";
+
+function Tile({
+  label,
+  count,
+  active,
+  onClick,
+  accent,
+  hint,
+}: {
+  label: string;
+  count: number | string;
+  active: boolean;
+  onClick?: () => void;
+  accent?: string;
+  hint?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!onClick}
+      aria-pressed={active}
+      className={cn(
+        "relative overflow-hidden rounded-lg border bg-card px-3.5 py-3 text-left shadow-xs transition-colors",
+        onClick && "hover:border-ring/40",
+        active && "border-ring ring-2 ring-ring/20",
+      )}
+    >
+      {accent && <span className={cn("absolute inset-y-0 left-0 w-1", accent)} />}
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 font-mono text-2xl font-semibold tabular-nums">{count}</div>
+      {hint && <div className="mt-0.5 text-[11px] text-muted-foreground">{hint}</div>}
+    </button>
+  );
+}
+
+export function SummaryTiles({
+  bySeverity,
+  severities,
+  onSeverity,
+  fixable,
+  fixOnly,
+  onFix,
+  newCount,
+  newOnly,
+  onNew,
+  goneCount,
+  showGone,
+  onGone,
+}: {
+  bySeverity: Record<Severity, number>;
+  severities: ReadonlySet<Severity>;
+  onSeverity: (s: Severity) => void;
+  fixable: number;
+  fixOnly: boolean;
+  onFix: () => void;
+  /** Null when the run has no earlier run to compare with. */
+  newCount: number | null;
+  newOnly: boolean;
+  onNew: () => void;
+  goneCount: number | null;
+  showGone: boolean;
+  onGone: () => void;
+}) {
+  return (
+    <div className="grid grid-cols-4 gap-2.5 lg:grid-cols-8">
+      {SEVERITIES.map((s) => (
+        <Tile
+          key={s}
+          label={capitalize(s)}
+          count={bySeverity[s]}
+          accent={SEVERITY_BG[s]}
+          active={severities.has(s)}
+          onClick={() => onSeverity(s)}
+        />
+      ))}
+      <Tile label="Fix available" count={fixable} accent="bg-emerald-500" active={fixOnly} onClick={onFix} />
+      <Tile
+        label="New since last run"
+        count={newCount ?? "–"}
+        active={newOnly}
+        onClick={newCount === null ? undefined : onNew}
+        hint={newCount === null ? "first run of this job" : undefined}
+      />
+      <Tile
+        label="Gone since last run"
+        count={goneCount ?? "–"}
+        active={showGone}
+        onClick={goneCount === null ? undefined : onGone}
+      />
+    </div>
+  );
+}

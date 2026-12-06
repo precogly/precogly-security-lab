@@ -4,7 +4,7 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { verifier, type Verify } from "./access.ts";
-import { connect, listFindings, listScans } from "./store.ts";
+import { connect, listScans, runFindings } from "./store.ts";
 import type pg from "pg";
 
 type Env = { Variables: { email: string } };
@@ -24,7 +24,7 @@ export function app(verify: Verify, db: pg.Pool, root = "dist/web"): Hono<Env> {
   app.get("/api/me", (c) => c.json({ email: c.get("email") }));
   app.get("/api/scans", async (c) => c.json(await listScans(db)));
   app.get("/api/scans/:runId/:job/findings", async (c) =>
-    c.json(await listFindings(db, c.req.param("runId"), c.req.param("job"))),
+    c.json(await runFindings(db, c.req.param("runId"), c.req.param("job"))),
   );
   app.all("/api/*", (c) => c.text("Not found\n", 404));
 

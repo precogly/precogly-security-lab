@@ -13,7 +13,19 @@ export interface Scan {
   started: string;
   finished: string;
   findingCount: number;
+  bySeverity: Record<Severity, number>;
 }
+
+/** trivy-db's statuses; null for rows stored before the store kept them. */
+export type Status =
+  | "unknown"
+  | "not_affected"
+  | "affected"
+  | "fixed"
+  | "under_investigation"
+  | "will_not_fix"
+  | "fix_deferred"
+  | "end_of_life";
 
 /** One (vulnerability, package) in one job's report: a row of `finding`. */
 export interface Finding {
@@ -24,4 +36,37 @@ export interface Finding {
   severity: Severity;
   /** The source whose rating Trivy chose; null when no source rated it. */
   severitySource: string | null;
+  // The rest are null (arrays empty) in rows stored before D20.
+  status: Status | null;
+  fixedVersion: string | null;
+  title: string | null;
+  description: string | null;
+  cvssScore: number | null;
+  cvssVector: string | null;
+  cvssSource: string | null;
+  cwe: string[];
+  published: string | null;
+  primaryUrl: string | null;
+  refs: string[];
+}
+
+/** A finding in a run, against the job's previous run. */
+export interface RunFinding extends Finding {
+  /** Not in the previous run; null when there is no previous run. */
+  isNew: boolean | null;
+  /** Start of the job's earliest run holding this finding, by D20's match. */
+  firstSeen: string;
+}
+
+/** One job's run, and what changed since the run before it. */
+export interface RunFindings {
+  previousRunId: string | null;
+  findings: RunFinding[];
+  /** In the previous run and not in this one. */
+  gone: Finding[];
+}
+
+/** deb, apk and rpm are the image's OS packages; every other type is the app's. */
+export function isBaseImage(purl: string): boolean {
+  return /^pkg:(deb|apk|rpm)\//.test(purl);
 }

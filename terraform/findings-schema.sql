@@ -30,6 +30,25 @@ CREATE TABLE IF NOT EXISTS finding (
     FOREIGN KEY (run_id, job) REFERENCES scan
 );
 
+-- What explains a finding, from Trivy's report (docs/design.md, D20). NULL in
+-- rows stored before these columns existed. The statuses are trivy-db's
+-- (pkg/types/status.go at d5a79a8).
+ALTER TABLE finding
+    ADD COLUMN IF NOT EXISTS status text CHECK (status IN (
+        'unknown', 'not_affected', 'affected', 'fixed', 'under_investigation',
+        'will_not_fix', 'fix_deferred', 'end_of_life')),
+    ADD COLUMN IF NOT EXISTS fixed_version text,
+    ADD COLUMN IF NOT EXISTS title         text,
+    ADD COLUMN IF NOT EXISTS description   text,
+    -- One source's CVSS v3, and which: NVD first, then GHSA, then Red Hat.
+    ADD COLUMN IF NOT EXISTS cvss_score    numeric(3, 1),
+    ADD COLUMN IF NOT EXISTS cvss_vector   text,
+    ADD COLUMN IF NOT EXISTS cvss_source   text,
+    ADD COLUMN IF NOT EXISTS cwe           text[],
+    ADD COLUMN IF NOT EXISTS published     timestamptz,
+    ADD COLUMN IF NOT EXISTS primary_url   text,
+    ADD COLUMN IF NOT EXISTS refs          text[];
+
 -- The scanner box logs in as lab_writer. It runs untrusted code, so the role
 -- can add rows and do nothing else: no SELECT, UPDATE or DELETE, so a
 -- compromised scanner cannot read or rewrite what earlier runs stored.

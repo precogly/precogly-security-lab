@@ -1507,7 +1507,56 @@ report are not built.
   move the build off the box, not to grow it.
 - A second Access application and DNS record, as D17 requires per hostname.
 - The UI shows one run's findings. Comparing runs waits for the lifecycle
-  (`mvp.md`, After the MVP item 1).
+  (`mvp.md`, After the MVP item 1). Amended by D20, which compares a run with
+  the one before it when the page is read.
+
+### D20 — What the findings app shows: fix status, vulnerability detail, and the previous run
+
+**Chosen** (2026-12-06). The first deploy showed 898 rows of severity, package and
+CVE. In that report (`trivy-backend` at Precogly `891a2d7`), 892 are Debian
+base-image packages, 879 of them `affected` with no Debian fix. Nine findings have
+a fix. The table gave no way to find those nine, and the store had dropped what
+would explain any finding: Trivy reports a status, a fixed version, a title, a
+description, CVSS, CWE, a published date and references, and `lab` kept none of
+them.
+
+1. **What the store gains.** Columns on `finding`, filled by `lab`'s Trivy
+   parser: `status` (Trivy's: `affected`, `fixed`, `fix_deferred`, and the others
+   Trivy defines), `fixed_version`, `title`, `description`, `cvss_score`,
+   `cvss_vector`, `cvss_source`, `cwe` (array), `published`, `primary_url` and
+   `refs` (array). Rows stored before this are NULL in each; the app shows them as
+   unknown.
+2. **Why on `finding`, not a `vulnerability` table.** A CVE's text would be stored
+   once per package it affects instead of once. A shared table keyed by CVE would
+   need an update when Trivy's database changes the text, and `lab_writer` can
+   only insert, which is what stops a compromised scanner box from rewriting
+   history. A table keyed by run and CVE keeps that, at the cost of a join for
+   nothing the app needs yet.
+3. **Which CVSS.** Trivy reports a score per source. The source Trivy took the
+   severity from had a V3 score for 17 of the 878 vulnerabilities with any CVSS,
+   since Debian rates without one. The parser takes V3 from NVD, then GHSA, then
+   Red Hat, then any other source, and records which. Red Hat's score is for Red
+   Hat's build of the package, so it is shown with its source.
+4. **Base image or application.** From the purl's type: `deb`, `apk` and `rpm` are
+   the image's OS packages, every other type is the application's. No column; the
+   purl already says it.
+5. **The previous run.** The app compares a run with the latest earlier run of the
+   same job, when the page is read, and marks each finding new or not and lists
+   those gone since. Nothing is stored, so this is a view, not the lifecycle
+   (`mvp.md`, After the MVP item 1). Findings match on the vulnerability and the
+   purl without its version: the purl carries the installed version, so matching
+   on the whole purl would show a package upgrade that leaves a CVE open as one
+   finding fixed and another new. The lifecycle has to settle the same question;
+   the `finding` table's comment, (vulnerability, purl), predates this.
+
+**What it costs.**
+
+- The text columns repeat per package: CVE-2025-69720 is stored four times in the
+  fixture. 898 findings is still well under a megabyte.
+- `lab` and the app now depend on more of Trivy's JSON. A field Trivy renames
+  becomes NULL, not an error, except `Status`, which the schema checks.
+- A finding moved to a different package name under the same CVE, such as a
+  renamed Debian package, shows as one gone and one new.
 
 ## The AI layer
 
