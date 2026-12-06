@@ -16,9 +16,39 @@ from dataclasses import dataclass
 # Trivy's severities, lowercased for storage.
 SEVERITIES = frozenset({"critical", "high", "medium", "low", "unknown"})
 
+# trivy-db's statuses (pkg/types/status.go at d5a79a8). The store's CHECK
+# constraint lists the same eight.
+STATUSES = frozenset(
+    {
+        "unknown",
+        "not_affected",
+        "affected",
+        "fixed",
+        "under_investigation",
+        "will_not_fix",
+        "fix_deferred",
+        "end_of_life",
+    }
+)
+
+# Whose CVSS v3 to keep when several sources score a vulnerability. Trivy's
+# severity source rarely has one: Debian rates without CVSS, so in the backend
+# image's report at Precogly 891a2d7 (2026-12-06) it had a V3 score for 17 of
+# 878 vulnerabilities. NVD scores the CVE itself; Red Hat scores its own build
+# of the package, so it comes last of the named sources. Any other source
+# follows, in name order.
+CVSS_PRECEDENCE = ("nvd", "ghsa", "redhat")
+
 
 class ReportError(ValueError):
     """A report that is not a Trivy JSON report this parser can read."""
+
+
+@dataclass(frozen=True, order=True)
+class Cvss:
+    score: float
+    vector: str
+    source: str
 
 
 @dataclass(frozen=True, order=True)
@@ -31,14 +61,36 @@ class Finding:
     # The source whose rating Trivy took; None when no source rated the
     # vulnerability.
     severity_source: str | None
+    status: str
+    fixed_version: str | None = None
+    title: str | None = None
+    description: str | None = None
+    cvss: Cvss | None = None
+    cwe: tuple[str, ...] = ()
+    # As Trivy writes it, an RFC 3339 timestamp; Postgres parses it.
+    published: str | None = None
+    primary_url: str | None = None
+    refs: tuple[str, ...] = ()
+
+
+def _cvss(scores: dict[str, dict[str, object]]) -> Cvss | None:
+    order = [*CVSS_PRECEDENCE, *sorted(set(scores) - set(CVSS_PRECEDENCE))]
+    for source in order:
+        entry = scores.get(source, {})
+        score, vector = entry.get("V3Score"), entry.get("V3Vector")
+        if isinstance(score, (int, float)) and isinstance(vector, str):
+            return Cvss(float(score), vector, source)
+    return None
 
 
 def parse(text: str) -> list[Finding]:
     """Every (vulnerability, package) pair in the report, sorted.
 
     Raises ReportError for anything but a Trivy JSON report of schema 2, for a
-    finding with no purl (it could not be matched against the next run's), and
-    for a severity outside SEVERITIES.
+    finding with no purl (it could not be matched against the next run's), for
+    a severity outside SEVERITIES or a status outside STATUSES, and for two
+    different records of the same (vulnerability, purl), which the store's
+    primary key could hold only one of.
     """
     try:
         report = json.loads(text)
@@ -47,7 +99,7 @@ def parse(text: str) -> list[Finding]:
     if not isinstance(report, dict) or report.get("SchemaVersion") != 2:
         raise ReportError("not a Trivy JSON report: SchemaVersion is not 2")
 
-    findings = set()
+    findings: dict[tuple[str, str], Finding] = {}
     for result in report.get("Results", []):
         # Trivy writes null, not [], for a target with no vulnerabilities.
         for vuln in result.get("Vulnerabilities") or []:
@@ -58,14 +110,28 @@ def parse(text: str) -> list[Finding]:
             severity = vuln["Severity"].lower()
             if severity not in SEVERITIES:
                 raise ReportError(f"{vid} has severity {vuln['Severity']!r}")
-            findings.add(
-                Finding(
-                    vulnerability=vid,
-                    purl=purl,
-                    package=vuln["PkgName"],
-                    version=vuln["InstalledVersion"],
-                    severity=severity,
-                    severity_source=vuln.get("SeveritySource") or None,
-                )
+            status = vuln.get("Status", "unknown")
+            if status not in STATUSES:
+                raise ReportError(f"{vid} has status {status!r}")
+            finding = Finding(
+                vulnerability=vid,
+                purl=purl,
+                package=vuln["PkgName"],
+                version=vuln["InstalledVersion"],
+                severity=severity,
+                severity_source=vuln.get("SeveritySource") or None,
+                status=status,
+                fixed_version=vuln.get("FixedVersion") or None,
+                title=vuln.get("Title") or None,
+                description=vuln.get("Description") or None,
+                cvss=_cvss(vuln.get("CVSS") or {}),
+                cwe=tuple(vuln.get("CweIDs") or ()),
+                published=vuln.get("PublishedDate") or None,
+                primary_url=vuln.get("PrimaryURL") or None,
+                refs=tuple(vuln.get("References") or ()),
             )
-    return sorted(findings)
+            # A pair listed twice collapses if the records are identical;
+            # differing ones would leave the stored row up to report order.
+            if findings.setdefault((vid, purl), finding) != finding:
+                raise ReportError(f"{vid} in {purl} appears twice, differently")
+    return sorted(findings.values())

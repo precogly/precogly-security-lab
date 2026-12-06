@@ -262,7 +262,9 @@ def test_a_stored_report_counts_its_findings(tmp_path: Path) -> None:
     assert outcome.status is Status.OK
     assert outcome.stored == 9
     (upload,) = [c for c in box.commands if "psql" in c.argv]
-    assert upload.stdin is not None and upload.stdin.count("CVE-2025-69720") == 4
+    # One finding row per package the CVE affects. The ID alone also appears in
+    # each row's title and reference URLs.
+    assert upload.stdin is not None and upload.stdin.count('"CVE-2025-69720","pkg:') == 4
     assert "s3cret" not in upload.display()
 
 
