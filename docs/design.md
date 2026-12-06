@@ -836,13 +836,31 @@ is in `app/`.
    under a thousand rows, so the API sends them all and the browser filters.
    References render as links only for http and https, since they come from
    scanner reports.
-7. **Trends.** Above the table, a chart of each run's findings by severity, one
-   stacked bar per run on a time axis, for the tools the chips select. The data is
-   already stored: a scan's counts by severity are what the run picker shows.
-   Bars rather than a line, because runs are irregular and few: two to five per
-   tool on 2026-12-06. Until runs happen on a schedule the chart has little to
-   show, so a scheduled run (a timer on the scanner box that queues a
-   `run_request`) is what makes it worth reading.
+7. **Charts,** above the table, for the tools the chips select. Chosen from a
+   survey of GitHub's security overview, GitLab's security dashboard,
+   Dependency-Track, DefectDojo, Snyk, SonarQube, Semgrep's platform and
+   SecObserve (their docs, 2026-12-06). Four ideas recur across them: open
+   findings over time by severity, new against closed per period, the age of open
+   findings, and a top ten by CWE, rule or advisory. Three of those fit what the
+   store holds:
+   1. **New and gone per run,** bars above and below a zero line, as GitHub's
+      alert activity graph shows new and closed. It answers "did this run make
+      things better", and works from a tool's second run.
+   2. **Open findings by severity per run,** stacked bars. The x axis is the run,
+      not the date, as SonarQube's activity graph puts one point per analysis:
+      with two to five irregular runs per tool (2026-12-06), a date axis would
+      imply findings between runs that were never measured.
+   3. **Top ten by weakness,** horizontal bars: CWE and OWASP category for code,
+      and for packages the packages with the most findings, split by whether a
+      fix exists. It says where a fix removes the most, from a single run.
+
+   Left out: age of open findings, which first-seen dates only measure to the
+   nearest run, so it waits for scheduled runs; mean time to remediate and net
+   resolve rate, which are noise over a few runs; and charts built on triage
+   states, SLAs or many projects, which the store does not have. The tiles
+   already give the current count by severity, which every surveyed tool shows
+   as a pie or donut.
+
 8. **What it leaves out,** from a survey of Dependency-Track, DefectDojo, SecObserve,
    Snyk, Harbor, OSV-Scanner and Dependabot (2026-12-06): exploit signals (EPSS, the
    KEV list), which need new data; triage states with a required comment, which need
