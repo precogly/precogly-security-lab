@@ -99,7 +99,8 @@ refused.
 - [x] CLI: `auth.py`, `findings.py`, `command/secobserve.py`, and the upload step in
       `run.py`. Reports stay in the run's directory.
 - [x] `sarif.py` stays, less its SecObserve-specific parts. Semgrep and schemathesis
-      need the same preparation when they move to the store.
+      need the same preparation when they move to the store. (Deleted 2026-12-06
+      while unused; it is in git at `00d21b3` for when Semgrep moves.)
 - [x] Terraform: `secobserve.tf`, its user-data script, and the nightly S3 backup.
 - [x] README and `docs/setup.md` stop describing SecObserve. Tailscale goes in step 1.
 - [x] Empty the backup bucket by hand, then apply. The bucket has no `force_destroy`,

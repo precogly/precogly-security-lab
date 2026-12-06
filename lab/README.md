@@ -57,7 +57,6 @@ src/lab/
   container.py   the `docker run` every job gets
   inputs.py      Precogly's source and images, for jobs that scan them
   run.py         one run: jobs, report checks, meta.json
-  sarif.py       rewrites SARIF paths to repository paths; not yet called
   events.py      the events a run writes as it goes, versioned
   remote.py      lab run --remote: the lab-run unit on the box, and following it
   progress.py    drawing a run's events, live on a terminal
