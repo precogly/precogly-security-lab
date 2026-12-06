@@ -1,73 +1,150 @@
 # Precogly security lab
 
-A private copy of [Precogly](https://github.com/precogly/precogly) on AWS that we
-attack on purpose with scanners and a fuzzer.
+A private copy of [Precogly](https://github.com/precogly/precogly) on AWS that its
+core team attacks on purpose. Scanners run against it from a box beside it, and
+every finding lands in a store the team reads in a browser.
 
-It's for Precogly's maintainers. It isn't a way to host Precogly ([#66][66]).
+![The findings app on a trivy-backend run: 899 findings, 48 high, one new since the run before](docs/images/findings-app.png)
+
+Precogly is deployed the way its own AWS guide deploys it, so what a scanner finds
+is what a user's install would have. Nothing in AWS accepts a connection from the
+internet: people come in through Cloudflare Access, the operator's shell goes over
+SSM, and scanners reach the target over the VPC.
+
+It isn't a way to host Precogly ([#66][66]).
+
+## Contents
+
+- [What's in it](#whats-in-it)
+- [Getting in](#getting-in)
+- [Running a scan](#running-a-scan)
+- [Reading the findings](#reading-the-findings)
+- [The scans](#the-scans)
+- [Adding a person](#adding-a-person)
+- [Development](#development)
 
 ## What's in it
 
-Three machines in one AWS network:
-
-| Machine | What runs on it | Who can reach it |
-|---|---|---|
-| **precogly** | Precogly at the latest commit on `main`, seeded with two organizations so cross-tenant access can be tested | People, through Cloudflare Access; scanners, directly inside the network |
-| **scanner** | Every scan, each in its own container, started by the `lab` command | Maintainers, with `ssh scanner` |
-| **findings** | The Cloudflare tunnel, and Postgres holding the findings | The scanner machine, to store findings |
-
-None of them accepts a connection from the internet. People come in through a
-Cloudflare tunnel, and `ssh` goes through AWS Session Manager.
-
-## Using it
-
-**Open Precogly.** Go to <https://precogly.benchshed.com>. Cloudflare emails you a
-one-time code; after that, Precogly's own login page accepts `admin@precogly.dev` /
-`admin123`. Cloudflare lets in only the addresses on the `lab-core-team` list in
-the Cloudflare dashboard.
-
-**Run a scan.** Set up `ssh scanner` and install `lab` on your laptop
-([`docs/setup.md`](docs/setup.md), sections 3 and 6), then:
-
-```sh
-lab jobs                          # list the scans
-lab run --remote trivy-backend    # run one on the scanner machine and watch it
-lab run --remote --all            # run every scan
-```
+Three boxes in one AWS network:
 
 ```text
+  core team ── browser, emailed PIN ──► Cloudflare Access ── tunnel ──┐
+                                                                      ▼
+  ┌─ VPC ──────────────────────────────────────────────────────────────────┐
+  │  findings box                         precogly box                     │
+  │  cloudflared ─────── :443 ──────────► Precogly at main, two seeded     │
+  │  findings app, Postgres store         organizations, Caddy             │
+  │       ▲                                    ▲                           │
+  │       │ :5432, insert only                 │ :443, directly            │
+  │  scanner box ──────────────────────────────┘                           │
+  │  lab, and every scan in its own container                              │
+  └────────────────────────────────────────────────────────────────────────┘
+  operator ── ssh scanner ── SSM Session Manager ──► any box
+```
+
+| box | runs | reached by |
+|---|---|---|
+| precogly | Precogly at the latest commit on `main`, seeded with two organizations so cross-tenant access can be tested | people through Access; scanners directly inside the VPC |
+| scanner | `lab` and every scan, each in its own container | the operator, with `ssh scanner` |
+| findings | the Cloudflare tunnel, the findings store and the findings app | people through Access; the scanner box, to store findings |
+
+## Getting in
+
+| what | where |
+|---|---|
+| Precogly | <https://precogly.benchshed.com>, then `admin@precogly.dev` / `admin123` (or `analyst@`, `contoso@`) |
+| Findings | <https://findings.benchshed.com> |
+
+Both ask for your email and send a one-time PIN. Cloudflare lets in only the
+addresses on the `lab-core-team` list. People see Cloudflare's TLS; scanners see
+Caddy's, so a TLS or header issue found in the browser has to be reproduced from
+the scanner box before it counts.
+
+## Running a scan
+
+Set up `ssh scanner` and install `lab` on your laptop
+([`docs/setup.md`](docs/setup.md), steps 3 and 6), then:
+
+```console
+$ lab jobs
+$ lab run --remote trivy-backend
 scanner box: lab at 6ecffe61c76e
 run 20261206T054121Z-891a2d7, Precogly at 891a2d7
   ✓ trivy-backend    ok · report.json · 898 stored (0m28s)
 ```
 
-The scan keeps running if you close your laptop; `lab run --remote --attach` picks
-it up again.
+The run happens on the scanner box, at the commit of `lab` installed there, so
+closing the laptop stops only the display.
+
+| command | does |
+|---|---|
+| `lab jobs` | list the scans, and fail on any that do not load |
+| `lab run --remote <job>...` | run scans on the scanner box and follow them |
+| `lab run --remote --all` | run every scan |
+| `lab run --remote --attach` | follow the run in progress, from its start |
+| `lab run --remote --stop` | stop it; the job running then stores nothing |
+| `lab run <job> --dry-run` | print every change a run would make, and make none |
+
+One run goes at a time. A second `--remote` says whose run is going and since
+when.
+
+## Reading the findings
+
+The findings app lists runs on the left, newest first. For a run it shows:
+
+| part | what it shows |
+|---|---|
+| severity tiles | counts per severity; click one to filter |
+| fix available | findings whose package has a fixed version |
+| new and gone | findings missing from the job's previous run, and the previous run's findings missing from this one |
+| Application, Base image | language packages against OS packages (`deb`, `apk`, `rpm`) |
+| table | sortable; search covers package, CVE and title; CSV exports what is filtered |
+| a row | the advisory, CVSS with its vector and source, CWE, and references |
+
+A finding is the same across runs when its vulnerability and its package (the
+purl without its version) match, so upgrading a package that keeps a CVE open
+leaves one finding rather than one gone and one new.
 
 ## The scans
 
-| Scan | What it looks at |
-|---|---|
-| `trivy-backend` | Known vulnerabilities in the backend's container image |
-| `trivy-frontend` | Known vulnerabilities in the frontend's container image |
-| `semgrep` | Precogly's source code |
-| `zap-baseline` | The running site, without logging in |
-| `schemathesis` | Every API endpoint, including whether one organization can read another's data |
+| scan | looks at | in the store |
+|---|---|---|
+| `trivy-backend` | known vulnerabilities in the backend's container image | yes |
+| `trivy-frontend` | known vulnerabilities in the frontend's container image | yes |
+| `semgrep` | Precogly's source code | not yet |
+| `zap-baseline` | the running site, without logging in | not yet |
+| `schemathesis` | every API endpoint, and whether one organization can reach another's data | not yet |
 
-Every report is kept on the scanner machine, under `/var/lib/lab/runs/`. A scan
-whose job file names a `findings` parser also writes its findings to Postgres on
-the findings machine.
+Every report stays on the scanner box under `/var/lib/lab/runs/<run-id>/<job>/`.
+A scan reaches the store once `lab` has a parser for its report.
 
-## Repository
+## Adding a person
+
+Add their address to the `lab-core-team` list in the Cloudflare dashboard (Zero
+Trust, My Team, Lists). No apply is needed, and they log in with a PIN like
+everyone else.
+
+## Development
 
 ```text
-terraform/   the network, the three machines and the Cloudflare setup
-lab/         the `lab` command, the scan definitions and the cross-tenant fuzzer
+terraform/   the network, the three boxes, Cloudflare Access and the tunnel
+lab/         the lab CLI, the scan definitions and the cross-tenant fuzzer
+app/         the findings app: a Node API and the React UI
 docs/
   setup.md   building the lab from nothing
-  design.md  why it's built the way it is
+  design.md  how it is built, and why
   mvp.md     the current plan
 ```
 
-To build or rebuild the lab, follow [`docs/setup.md`](docs/setup.md).
+| directory | check |
+|---|---|
+| `lab/` | `uv run ruff check . && uv run mypy src tests && uv run pytest` |
+| `app/` | `npm run check && npm test` |
+| `terraform/` | `terraform fmt -check`, then `envchain terraform-lab terraform plan` |
+
+Store tests skip unless `FINDINGS_TEST_DB` names a Postgres with the store's
+schema. Read every plan for `aws_instance.*` replacements: a push to Precogly's
+`main` or an edit to a user-data template replaces a box
+([`docs/setup.md`](docs/setup.md), step 2).
 
 [66]: https://github.com/precogly/precogly/issues/66
