@@ -1280,21 +1280,22 @@ lab open secobserve -n      print the URL only; never reads the secret
 ### D17 — Access: Cloudflare Access for people, SSM for shells, the VPC for scanners
 
 **Chosen** (2026-12-05), not built yet. Supersedes D10, and D11 for the names people
-use. Tailscale leaves the lab.
+use. Tailscale leaves the lab. Planned as step 1 of [`mvp.md`](mvp.md), ahead of the
+findings app. The findings box will start with only `cloudflared` on it.
 
 D10 answered "how does a person reach a box" without first asking what each person
 does there. Asked now:
 
 | Who | Needs | Path |
 |---|---|---|
-| Guests (Vikram, Nariman) | Read findings and detection results, start a run, use the target's UI | Browser, GitHub login, Cloudflare Access |
+| Guests (Vikram, Nariman) | Read findings and detection results, start a run, use the target's UI | Browser, emailed one-time PIN, Cloudflare Access |
 | The operator | A shell on any box, from a terminal | `ssh <box>` over SSM Session Manager |
 | Scanners | The instance's Caddy on 443 | The VPC, allowed by a security group |
 
 Nobody but the operator needs a shell. Runs start from the findings app (D18).
 
 ```text
-  guests ── browser, GitHub login ──► Cloudflare Access
+  guests ── browser, emailed PIN ───► Cloudflare Access
                                         │ tunnel: outbound from the lab, no inbound port
                                         ▼
                                  cloudflared on the findings box
@@ -1304,9 +1305,15 @@ Nobody but the operator needs a shell. Runs start from the findings app (D18).
   scanner box ── VPC private address, security group ──► instance's Caddy :443
 ```
 
-- **Why:** adding a person is adding their GitHub login to an Access policy. They
+- **Why:** adding a person is adding their email address to an Access policy. They
   install nothing, join no network, and type a short name on the lab's own domain
   instead of `<name>.<tailnet>.ts.net`.
+- **Why the email one-time PIN, not GitHub login:** Cloudflare enables the PIN by
+  default, so there is no OAuth app and no client secret to store and rotate. A
+  login is then as strong as the guest's mailbox rather than their GitHub account
+  and its second factor; with three people the policy is a short list of addresses
+  either way. Add GitHub as an identity provider when a policy needs a GitHub rule,
+  such as membership of the Precogly organization.
 - **Why D10's case against Cloudflare no longer holds**, objection by objection:
   - *Edge certificates cover first-level names only.* The names are first-level
     (`precogly.<domain>`), which short names call for anyway.
@@ -1370,12 +1377,27 @@ Nobody but the operator needs a shell. Runs start from the findings app (D18).
      scanner image. D11's cost, smaller now that no person trusts it.
    - DNS-01 through Cloudflare. Publicly trusted, but a custom Caddy build and a DNS
      token on the instance, which is the box most likely to be compromised.
-2. **The domain's name.**
+
+   Decided 2026-12-05: scanners skip verification. Caddy still needs a certificate
+   to serve on the private name, so it uses `tls internal` with its root installed
+   nowhere. Each job that speaks TLS turns verification off in its own definition,
+   and `cloudflared` does the same toward the instance's Caddy. The chain is the one
+   thing no scanner measures; protocols, ciphers and headers are unaffected.
+2. **The domain's name.** Decided: `benchshed.com`, registered at Cloudflare
+   2026-12-06 UTC (the registry's date). The domain is shared with personal projects
+   outside the lab (such as `opentheatra.benchshed.com`), so every hostname gets its
+   own Access application and policy, never a wildcard: Cloudflare documents how a
+   wildcard ranks against a specific hostname only for private hostnames, not public
+   ones. Each project has its own tunnel; the lab's tunnel credential routes only to
+   the lab.
 
 ### D18 — Findings: a custom store, run beside SecObserve until it matches
 
 **Chosen** (2026-12-05), not built yet. Reverses the first anti-goal and supersedes D4.
-D14's job contract and `lab` stay; the record they upload to changes.
+D14's job contract and `lab` stay; the record they upload to changes. The order below
+is revised by [`mvp.md`](mvp.md): scanner findings first, one job at a time, and
+SecObserve deleted once `trivy-backend` works in the store, not once every count
+matches.
 
 - **Why the anti-goal is reversed:**
   - Detection results are not findings. Each attack case against each detection rule,
@@ -1570,6 +1592,13 @@ they did not — the same discipline the AppSec plan holds itself to.
   sandbox is designed first, the agent chosen second.
 
 ## Log
+
+- **2026-12-05 (MVP)** — `mvp.md` added. The MVP is one scanner through the lab's own
+  store and app, with SecObserve and Tailscale removed as early as each can be: access
+  first, since it depends on nothing, and SecObserve once `trivy-backend` works in
+  the store. D18's order, detection results first, is revised; the detection loop
+  waits until one scanner works end to end. Phase A's harness milestone is parked,
+  not dropped. The app reuses Argus's findings views, not its auth or data model.
 
 - **2026-12-05** — D17 and D18 added. The plan was LLM red-team jobs, detections
   tested against their runs, and a report of which attacks each detection catches.
