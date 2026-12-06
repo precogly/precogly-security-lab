@@ -10,14 +10,11 @@
 # the boxes differ in size, disk, user data and what the role may read. A
 # module would hide those differences behind arguments.
 
-# uv for installing lab, at the version lab's pyproject.toml requires, so the box
-# and every developer run the same uv. regex() fails the plan if the line is
-# missing or not in the exact `required-version = "==X.Y.Z"` form.
+# The uv that installs lab on the box. It is rendered into user data, so changing
+# it replaces the scanner box, losing its run reports and image cache. Laptops
+# may run any uv at or above lab/pyproject.toml's floor; keep this at or above it.
 locals {
-  uv_version = regex(
-    "required-version = \"==([0-9]+\\.[0-9]+\\.[0-9]+)\"",
-    file("${path.module}/../lab/pyproject.toml"),
-  )[0]
+  uv_version = "0.12.19"
 }
 
 # The box's SSH host keys, saved by the first box and restored by every later

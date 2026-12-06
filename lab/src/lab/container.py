@@ -75,6 +75,8 @@ def run_args(job: Job, run: Run) -> list[str]:
         args += ["--add-host", f"{run.target_host}:{run.target_ip}"]
     if job.entrypoint:
         args += ["--entrypoint", job.entrypoint]
+    if job.workdir:
+        args += ["--workdir", job.workdir]
     args += [
         "--volume",
         f"{run.out_dir}:{job.out_mount}",

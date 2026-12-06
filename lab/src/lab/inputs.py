@@ -5,7 +5,8 @@ Semgrep scans the source, Trivy scans the Docker images, and the harness runs
 inside the backend image. A job asks for these by name in `inputs`, and this
 module produces them at the commit the instance runs: a checkout, and the
 backend and frontend images, also saved as tar files. Each is built once per
-commit and reused by later runs of the same commit.
+commit and reused by later runs of the same commit. Semgrep's rules are an
+input too, kept by the rules' own pinned commit.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from lab import semgrep_rules
 from lab.command import CommandRunner, docker, fs, git
 from lab.container import built_image_ref
 from lab.dockerfile import DockerfileError, base_image
@@ -39,7 +41,8 @@ def prune(runner: CommandRunner, sha: str, root: Path) -> None:
     0.3 GB of files and more in images, and nothing else removes them. Only the
     commit being run is kept: a run builds everything it needs from the
     instance's commit (docs/design.md, "Which commit it runs"), so an older
-    commit's copies are used only by a rollback, which rebuilds them. Run
+    commit's copies are used only by a rollback, which rebuilds them. Semgrep's
+    rules are kept only at the commit lab pins. Run
     directories are kept; they are the record of past runs, and small.
     """
     cached = root / "inputs"
@@ -53,6 +56,12 @@ def prune(runner: CommandRunner, sha: str, root: Path) -> None:
         stale = [ref for ref in listed if ref != built_image_ref(name, sha)]
         if stale:
             runner.run(docker.remove_images(stale))
+    rules = root / "semgrep-rules"
+    if rules.is_dir():
+        keep = semgrep_rules.pinned().commit
+        for path in sorted(rules.iterdir()):
+            if path.name != keep:
+                runner.run(fs.remove_tree(path))
 
 
 def prepare(
@@ -63,11 +72,13 @@ def prepare(
     Everything is keyed by the full SHA, so a later commit never reuses an
     earlier commit's checkout or images.
     """
-    if not wanted:
-        return {}
+    paths: dict[Input, Path] = {}
+    if Input.RULES in wanted:
+        paths[Input.RULES] = _semgrep_rules(runner, root)
+    if not wanted & {Input.SOURCE, Input.IMAGES, Input.STACK}:
+        return paths
     base = root / "inputs" / sha
     source = base / "precogly-source"
-    paths: dict[Input, Path] = {}
 
     # The images are built from the source, so either input needs it.
     if not (source / ".git").exists():
@@ -104,6 +115,31 @@ def prepare(
             paths[Input.IMAGES] = images
 
     return paths
+
+
+def _semgrep_rules(runner: CommandRunner, root: Path) -> Path:
+    """Semgrep's pinned rules, laid out as lab.semgrep_rules describes.
+
+    Built under another name and moved into place when complete, so a run
+    stopped partway leaves no directory a later run would take for the whole
+    set. The clone is deleted once its files are copied.
+    """
+    rules = semgrep_rules.pinned()
+    base = root / "semgrep-rules" / rules.commit
+    laid_out = base / "rules"
+    if laid_out.exists():
+        return laid_out
+    clone = base / "clone"
+    partial = base / "rules.partial"
+    runner.run(fs.remove_tree(base))
+    runner.run(fs.mkdir(clone))
+    for command in git.checkout(rules.commit, clone, rules.repository):
+        runner.run(command)
+    for path in rules.files:
+        runner.run(fs.install(clone / path, partial / semgrep_rules.nested(path)))
+    runner.run(fs.move(partial, laid_out))
+    runner.run(fs.remove_tree(clone))
+    return laid_out
 
 
 def base_layers_path(images: Path, name: str) -> Path:

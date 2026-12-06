@@ -6,14 +6,14 @@ import hashlib
 import json
 import signal
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from importlib.resources import files
 from pathlib import Path
 
 import lab
-from lab import inputs, sarif, store, trivy
+from lab import inputs, sarif, semgrep_rules, store, trivy
 from lab.command import (
     CommandError,
     CommandRunner,
@@ -334,6 +334,16 @@ def _store_input(
             return store.code_script(scan, code), len(code)
         case Findings.SEMGREP:
             code = sarif.parse(report)
+            # A run of the pinned rules carries no link to a rule; the
+            # registry's own runs link its semgrep.dev page.
+            if Input.RULES in job.inputs:
+                rules = semgrep_rules.pinned()
+                code = [
+                    replace(f, refs=(url, *f.refs))
+                    if (url := rules.source_url(f.rule))
+                    else f
+                    for f in code
+                ]
             return store.code_script(scan, code), len(code)
         case None:
             raise AssertionError("called only for a job with a parser")

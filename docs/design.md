@@ -369,6 +369,7 @@ What `lab` gives every job container:
 | secrets | each name in `secrets`, as an env var: `anthropic-api-key` becomes `ANTHROPIC_API_KEY` |
 | command placeholders | `{target_url}`, `{precogly_sha}`, `{run_id}`; any other `{name}` is an error at load |
 | network | Docker's bridge network, with the target's host pinned to its private address |
+| working directory | the image's own, unless the job sets `workdir` |
 
 1. **Inputs are what a job needs built from Precogly at the run's commit,** prepared
    once per run and cached by SHA:
@@ -378,6 +379,9 @@ What `lab` gives every job container:
    - `precogly-stack`: a throwaway Precogly of the job's own on a network with no way
      out ([The cross-tenant harness](#the-cross-tenant-harness)). `{target_url}` is
      then that stack, and it is deleted when the job ends.
+   - `semgrep-rules`: Semgrep's rules, pinned
+     ([Semgrep's rules](#semgreps-rules)). Not built from Precogly, so it is cached
+     by the rules' commit instead of Precogly's.
 2. **`secrets`** names entries under `precogly-seclab/jobs/` in Secrets Manager.
    `docker run` gets `--env NAME` with no value and reads it from `lab`'s
    environment, so no secret reaches the command line, `ps`, `--dry-run` output, the
@@ -420,6 +424,44 @@ What `lab` gives every job container:
 
 A target is a TOML file too, `lab/src/lab/targets/pentest.toml`: URL and the seed's
 logins, which are published constants, not secrets.
+
+### Semgrep's rules
+
+The Semgrep job runs `p/default`'s rules from
+[semgrep/semgrep-rules](https://github.com/semgrep/semgrep-rules) at a pinned
+commit, not the registry's `p/default`, which changes without a version and so can
+move the counts with no change to Precogly.
+
+1. **What is pinned.** `lab/src/lab/semgrep-rules.toml` names the commit and the rule
+   files `p/default` used when it was last refreshed: 1,005 files at `8eb1ac1`
+   (2026-12-05). The registry served 1,073 rules on 2026-12-06; 1,041 of them are in
+   those files. Seven match only with case ignored, because the registry lowercases
+   their ids (`X509-subject-name-validation` in the file); a local run names them as
+   the file spells them.
+2. **Why not copy the rules into this repository.** The Semgrep Rules License v1.0
+   allows use "only for your own internal business purposes" and "does not allow you
+   to distribute the rules". This repository is public. The box clones the rules;
+   the repository holds only their paths.
+3. **What is left out.** 32 of `p/default`'s rules are not in semgrep-rules: 18 from
+   [trailofbits/semgrep-rules](https://github.com/trailofbits/semgrep-rules)
+   (AGPL-3.0; 11 for Go, 7 for Python, such as pickle loading and tarfile path
+   traversal) and 14 for Solidity. None of them fired on Precogly `27d8ae2`.
+4. **The layout keeps the registry's rule ids.** Semgrep names a local rule by its
+   directory, relative to the working directory, then its id; the registry also puts
+   the file's name between them (`logging.logger-credential-leak.python-logger-credential-disclosure`).
+   The input puts each file in a directory named after it, and the job runs from the
+   input's root (`workdir`). Run that way on Precogly `27d8ae2`, the pinned rules gave
+   the same 32 findings as `p/default`, with the same rule ids, files, lines and
+   messages (2026-12-06). Rule ids are part of a code finding's key, so a change in
+   them would show every finding as gone and new again.
+5. **Each finding links the rule's file at the pinned commit.** The registry's SARIF
+   carries a `helpUri` to the rule's page on semgrep.dev; a local run carries none.
+   That page shows the rule as the registry has it today, which may not be the rule
+   that ran.
+6. **Refreshing** is `lab/scripts/refresh_semgrep_rules.py`: it fetches `p/default`,
+   clones semgrep-rules at its head, rewrites the TOML, and lists the rules it could
+   not place. A refresh is a commit, so its effect on the counts shows as one run
+   against the one before.
 
 A run ID is `<UTC timestamp>-<first 7 of the SHA>`, such as
 `20261206T164553Z-27d8ae2`, to the second so two runs in one minute do not collide.
@@ -696,9 +738,6 @@ that every package finding can be matched across runs.
 
 What it costs:
 
-- Semgrep's `p/default` ruleset changes without a version, so a code finding can
-  appear or vanish with no change to Precogly. Pinning the rules as job assets
-  fixes that, when it matters.
 - Rewriting the matched lines in place (a reformat, a renamed variable) shows as
   one finding gone and one new.
 

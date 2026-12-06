@@ -87,6 +87,13 @@ def test_mounts_the_run_directory_where_the_job_asks() -> None:
     assert "OUT_DIR=/zap/wrk" in args
 
 
+def test_runs_in_the_jobs_workdir() -> None:
+    assert "--workdir" not in run_args(ZAP, RUN)
+    args = run_args(replace(ZAP, workdir="/in/semgrep-rules"), RUN)
+    assert args[args.index("--workdir") + 1] == "/in/semgrep-rules"
+    assert args.index("--workdir") < args.index(ZAP.image)
+
+
 def test_a_stack_job_joins_its_network_without_pinning_backend() -> None:
     stack = replace(
         ZAP,
