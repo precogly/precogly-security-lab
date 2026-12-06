@@ -13,9 +13,9 @@ from importlib.resources import files
 from pathlib import Path
 
 import pytest
+from fake import FakeRunner
 
 from lab.command import Command, DryRunRunner, Effect, Result
-from lab.command.fake import FakeRunner
 from lab.job import Findings, Input, load_job
 from lab.run import Status, Stopped, execute, run_id, stop_on_sigterm
 from lab.target import load_target

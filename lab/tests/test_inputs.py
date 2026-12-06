@@ -5,9 +5,10 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
+from fake import FakeRunner
+
 from lab import inputs
 from lab.command import DryRunRunner
-from lab.command.fake import FakeRunner
 
 SHA = "94dd831e710fe11d7f344d0cddee3003c8819f2f"
 OLD = "1111111111111111111111111111111111111111"

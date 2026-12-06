@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from fake import FakeRunner
 
 from lab.command import (
     Command,
@@ -19,7 +20,6 @@ from lab.command import (
     docker,
     git,
 )
-from lab.command.fake import FakeRunner
 
 HOST = "precogly.benchshed.com"
 # What `getent ahostsv4` prints on the scanner box, where the VPC's private
