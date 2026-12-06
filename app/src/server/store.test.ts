@@ -4,12 +4,17 @@
 //   docker run -d --name findings-db-test -p 127.0.0.1:55432:5432 \
 //     -e POSTGRES_DB=findings -e POSTGRES_PASSWORD=test postgres:18.7
 //   docker exec -i findings-db-test psql -U postgres -d findings < terraform/findings-schema.sql
-//   docker exec -i findings-db-test psql -U postgres -d findings < app/src/server/store.test.sql
-//   cd app && PGHOST=127.0.0.1 PGPORT=55432 PGUSER=lab_reader PGPASSWORD=reader \
-//     PGDATABASE=findings npm test
+//   cd app && FINDINGS_TEST_DB=findings-db-test PGHOST=127.0.0.1 PGPORT=55432 \
+//     PGUSER=lab_reader PGPASSWORD=reader PGDATABASE=findings npm test
+//
+// FINDINGS_TEST_DB names the container, so the suite can load store.test.sql
+// as the superuser before it runs. lab_reader cannot delete, so without that a
+// second run finds the first run's queued request and fails.
 
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { after, before, test } from "node:test";
 import pg from "pg";
 import {
   connect,
@@ -25,6 +30,16 @@ import {
 const skip = process.env.PGHOST ? false : "PGHOST is not set";
 const db = skip ? null : connect();
 after(() => db?.end());
+
+before(() => {
+  const container = process.env.FINDINGS_TEST_DB;
+  if (skip || !container) return;
+  execFileSync(
+    "docker",
+    ["exec", "-i", container, "psql", "-q", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "findings"],
+    { input: readFileSync(new URL("./store.test.sql", import.meta.url)) },
+  );
+});
 
 const NEWER = "20261206T054121Z-891a2d7";
 const OLDER = "20261205T010000Z-1111111";

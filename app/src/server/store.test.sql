@@ -1,6 +1,10 @@
 -- Rows store.test.ts expects, loaded as the superuser after
--- terraform/findings-schema.sql.
+-- terraform/findings-schema.sql. It clears what it fills, so loading it again
+-- resets the store; store.test.ts does that before each run.
 ALTER ROLE lab_reader PASSWORD 'reader';
+DELETE FROM code_finding;
+DELETE FROM finding;
+DELETE FROM scan;
 INSERT INTO scan VALUES
   ('20261206T054121Z-891a2d7', 'trivy-backend', '891a2d7aaaa', 'trivy',
    '2026-12-06T05:41:21Z', '2026-12-06T05:42:00Z'),
