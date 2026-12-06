@@ -12,6 +12,7 @@
 #   people ── Cloudflare ── tunnel ──► findings box (cloudflared) ──┐
 #                          (dialled out by cloudflared)             │ :443
 #   scanner box ────────────────────────────────────────────────────┼──► instance's Caddy
+#   scanner box ── :5432 ──► findings box (Postgres, the store)     │
 #   operator ── SSM Session Manager ──► any box (dialled out by     │
 #                                       the SSM agent; no rule)     │
 #   the internet ───────────────────────────────────────────────► (nothing)

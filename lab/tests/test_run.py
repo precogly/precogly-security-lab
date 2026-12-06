@@ -16,7 +16,7 @@ import pytest
 
 from lab.command import Command, DryRunRunner, Effect, Result
 from lab.command.fake import FakeRunner
-from lab.job import Input, load_job
+from lab.job import Findings, Input, load_job
 from lab.run import Status, Stopped, execute, run_id, stop_on_sigterm
 from lab.target import load_target
 
@@ -231,3 +231,50 @@ def test_the_first_sigterm_stops_and_the_next_is_ignored() -> None:
         time.sleep(0.1)
     finally:
         signal.signal(signal.SIGTERM, previous)
+
+
+FIXTURE = Path(__file__).parent / "fixtures" / "trivy-backend.json"
+DB_SECRET = json.dumps(
+    {
+        "host": "10.0.0.10",
+        "port": 5432,
+        "dbname": "findings",
+        "username": "lab_writer",
+        "password": "s3cret",
+    }
+)
+
+
+def store_box(*, upload_exit: int) -> FakeRunner:
+    box = lab_box()
+    box.on("cat", stdout=FIXTURE.read_text())
+    box.on("aws", "secretsmanager", stdout=DB_SECRET)
+    # The job's container exits 0; the psql container exits `upload_exit`.
+    box.on("docker", "run", "--rm", "-i", returncode=upload_exit)
+    return box
+
+
+def test_a_stored_report_counts_its_findings(tmp_path: Path) -> None:
+    job = replace(ZAP, findings=Findings.TRIVY)
+    box = store_box(upload_exit=0)
+    _, (outcome,) = execute([job], TARGET, box, now=NOW, root=tmp_path)
+
+    assert outcome.status is Status.OK
+    assert outcome.stored == 9
+    (upload,) = [c for c in box.commands if "psql" in c.argv]
+    assert upload.stdin is not None and upload.stdin.count("CVE-2025-69720") == 4
+    assert "s3cret" not in upload.display()
+
+
+def test_a_failed_upload_is_not_ok(tmp_path: Path) -> None:
+    # The report exists, but the store has none of it: showing `ok` here would
+    # hide that the run's findings are missing from the store.
+    job = replace(ZAP, findings=Findings.TRIVY)
+    _, (outcome,) = execute(
+        [job], TARGET, store_box(upload_exit=2), now=NOW, root=tmp_path
+    )
+
+    assert outcome.status is Status.NOT_STORED
+    assert outcome.stored is None
+    assert outcome.report is not None
+    assert outcome.error is not None and "not stored" in outcome.error

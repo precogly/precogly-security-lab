@@ -81,6 +81,15 @@ resource "aws_vpc_security_group_egress_rule" "scanner_http" {
   description       = "Ubuntu apt mirrors"
 }
 
+resource "aws_vpc_security_group_egress_rule" "scanner_to_findings_db" {
+  security_group_id            = aws_security_group.scanner.id
+  referenced_security_group_id = aws_security_group.findings.id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  description                  = "lab uploads findings to the store"
+}
+
 # The findings box.
 #
 # cloudflared connects to Cloudflare on 7844, over UDP for QUIC and TCP for
@@ -145,4 +154,13 @@ resource "aws_vpc_security_group_egress_rule" "findings_http" {
   from_port         = 80
   to_port           = 80
   description       = "Ubuntu apt mirrors"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "findings_db_from_scanner" {
+  security_group_id            = aws_security_group.findings.id
+  referenced_security_group_id = aws_security_group.scanner.id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  description                  = "lab on the scanner box uploads findings to Postgres"
 }

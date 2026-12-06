@@ -11,7 +11,7 @@ version       {"events": 2, "lab": "<commit lab was installed at>"}
 run           {"run": "<run ID>", "precogly": "<commit>", "jobs": [...]}
 job_started   {"job": "semgrep"}
 job_finished  {"job": "semgrep", "status": "ok", "report": "<path>" | null,
-               "error": null}
+               "stored": 898 | null, "error": null}
 run_finished  {"run": "<run ID>", "ok": true}
 failed        {"error": "..."}   a run that ended before or between jobs
 ```
