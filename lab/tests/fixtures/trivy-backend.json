@@ -1,0 +1,128 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "/in/backend.tar",
+  "Results": [
+    {
+      "Target": "/in/backend.tar (debian 13.8)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2025-69720",
+          "PkgName": "libncursesw6",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/libncursesw6@6.5%2B20250216-2?arch=amd64&distro=debian-13.8",
+            "UID": "ca5fe3c6a660295b"
+          },
+          "InstalledVersion": "6.5+20250216-2",
+          "Status": "affected",
+          "SeveritySource": "nvd",
+          "Severity": "HIGH"
+        },
+        {
+          "VulnerabilityID": "CVE-2025-69720",
+          "PkgName": "libtinfo6",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/libtinfo6@6.5%2B20250216-2?arch=amd64&distro=debian-13.8",
+            "UID": "9243a6f182d8f20d"
+          },
+          "InstalledVersion": "6.5+20250216-2",
+          "Status": "affected",
+          "SeveritySource": "nvd",
+          "Severity": "HIGH"
+        },
+        {
+          "VulnerabilityID": "CVE-2007-5686",
+          "PkgName": "login.defs",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/login.defs@4.17.4-2?arch=all&distro=debian-13.8&epoch=1",
+            "UID": "b6a337588c67d5a3"
+          },
+          "InstalledVersion": "1:4.17.4-2",
+          "Status": "affected",
+          "SeveritySource": "debian",
+          "Severity": "LOW"
+        },
+        {
+          "VulnerabilityID": "CVE-2025-69720",
+          "PkgName": "ncurses-base",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/ncurses-base@6.5%2B20250216-2?arch=all&distro=debian-13.8",
+            "UID": "767a0231348a5cb5"
+          },
+          "InstalledVersion": "6.5+20250216-2",
+          "Status": "affected",
+          "SeveritySource": "nvd",
+          "Severity": "HIGH"
+        },
+        {
+          "VulnerabilityID": "CVE-2025-69720",
+          "PkgName": "ncurses-bin",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/ncurses-bin@6.5%2B20250216-2?arch=amd64&distro=debian-13.8",
+            "UID": "5b541563cf6587e5"
+          },
+          "InstalledVersion": "6.5+20250216-2",
+          "Status": "affected",
+          "SeveritySource": "nvd",
+          "Severity": "HIGH"
+        },
+        {
+          "VulnerabilityID": "CVE-2007-5686",
+          "PkgName": "passwd",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/passwd@4.17.4-2?arch=amd64&distro=debian-13.8&epoch=1",
+            "UID": "288c532e285e1ad8"
+          },
+          "InstalledVersion": "1:4.17.4-2",
+          "Status": "affected",
+          "SeveritySource": "debian",
+          "Severity": "LOW"
+        },
+        {
+          "VulnerabilityID": "CVE-2026-40558",
+          "PkgName": "perl-base",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/perl-base@5.40.1-6%2Bdeb13u1?arch=amd64&distro=debian-13.8",
+            "UID": "e64a633beeac3a7d"
+          },
+          "InstalledVersion": "5.40.1-6+deb13u1",
+          "Status": "affected",
+          "SeveritySource": null,
+          "Severity": "UNKNOWN"
+        },
+        {
+          "VulnerabilityID": "CVE-2005-2541",
+          "PkgName": "tar",
+          "PkgIdentifier": {
+            "PURL": "pkg:deb/debian/tar@1.35%2Bdfsg-3.1?arch=amd64&distro=debian-13.8",
+            "UID": "4f69996c49afbaca"
+          },
+          "InstalledVersion": "1.35+dfsg-3.1",
+          "Status": "affected",
+          "SeveritySource": "debian",
+          "Severity": "LOW"
+        }
+      ]
+    },
+    {
+      "Target": "Python",
+      "Class": "lang-pkgs",
+      "Type": "python-pkg",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2025-8869",
+          "PkgName": "pip",
+          "PkgIdentifier": {
+            "PURL": "pkg:pypi/pip@25.0.1",
+            "UID": "7d864d9a4bf3bfe8"
+          },
+          "InstalledVersion": "25.0.1",
+          "Status": "fixed",
+          "SeveritySource": "ghsa",
+          "Severity": "MEDIUM"
+        }
+      ]
+    }
+  ]
+}
