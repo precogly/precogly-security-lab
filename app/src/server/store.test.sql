@@ -27,3 +27,19 @@ INSERT INTO finding (run_id, job, vulnerability, purl, package, version, severit
                      severity_source) VALUES
   ('20261205T010000Z-1111111', 'trivy-backend', 'CVE-2024-1', 'pkg:pypi/django@4.1.0', 'django', '4.1.0', 'low', 'nvd'),
   ('20261205T010000Z-1111111', 'trivy-backend', 'CVE-2023-9', 'pkg:pypi/flask@1.0', 'flask', '1.0', 'medium', 'nvd');
+
+-- Two semgrep runs. k-moved is the same finding at another line; k-new is only
+-- in the newer run, k-gone only in the older; k-file is about a whole file.
+INSERT INTO scan VALUES
+  ('20261206T190409Z-27d8ae2', 'semgrep', '27d8ae2aaaa', 'semgrep',
+   '2026-12-06T19:04:09Z', '2026-12-06T19:06:00Z'),
+  ('20261205T020000Z-1111111', 'semgrep', '1111111bbbb', 'semgrep',
+   '2026-12-05T02:00:00Z', '2026-12-05T02:02:00Z');
+INSERT INTO code_finding (run_id, job, key, rule, path, start_line, end_line,
+                          severity, message, cwe) VALUES
+  ('20261206T190409Z-27d8ae2', 'semgrep', 'k-moved', 'open-redirect', 'backend/views.py', 40, 41, 'high', 'redirect', '{CWE-601}'),
+  ('20261206T190409Z-27d8ae2', 'semgrep', 'k-new', 'missing-user', 'backend/Dockerfile', 70, 70, 'medium', 'no USER', '{}'),
+  ('20261206T190409Z-27d8ae2', 'semgrep', 'k-file', 'DS-0026', 'frontend/Dockerfile', NULL, NULL, 'low', 'no HEALTHCHECK', '{}'),
+  ('20261205T020000Z-1111111', 'semgrep', 'k-moved', 'open-redirect', 'backend/views.py', 30, 31, 'high', 'redirect', '{CWE-601}'),
+  ('20261205T020000Z-1111111', 'semgrep', 'k-file', 'DS-0026', 'frontend/Dockerfile', NULL, NULL, 'low', 'no HEALTHCHECK', '{}'),
+  ('20261205T020000Z-1111111', 'semgrep', 'k-gone', 'non-literal-regexp', 'frontend/a.ts', 5, 5, 'medium', 'regexp', '{}');
