@@ -1,9 +1,10 @@
-"""Tests the upload script against a real Postgres, running as lab_writer.
+"""PostgresStore against a real Postgres, writing as lab_writer.
 
 Skipped unless FINDINGS_TEST_DB names a running container of the store's image
 with terraform/findings-schema.sql applied, such as the one in the header of
-app/src/server/store.test.ts. The script is piped into psql in that container,
-as the scanner box pipes it into its own.
+app/src/server/store.test.ts, and FINDINGS_TEST_DSN is a libpq URL for
+lab_writer on it, as test_worker.py describes. Rows are read back as postgres
+through psql in that container.
 """
 
 from __future__ import annotations
@@ -13,17 +14,27 @@ import subprocess
 from dataclasses import replace
 from pathlib import Path
 
+import psycopg
 import pytest
 
 from lab import zap
-from lab.store import Scan, app_script, script
+from lab.store import PostgresStore, Scan, Upload, app_upload, package_upload
 from lab.trivy import parse
 
 CONTAINER = os.environ.get("FINDINGS_TEST_DB")
+DSN = os.environ.get("FINDINGS_TEST_DSN")
 FIXTURE = Path(__file__).parent / "fixtures" / "trivy-backend.json"
 ZAP_FIXTURE = Path(__file__).parent / "fixtures" / "zap-baseline.json"
 
-pytestmark = pytest.mark.skipif(not CONTAINER, reason="FINDINGS_TEST_DB is not set")
+pytestmark = pytest.mark.skipif(
+    not (CONTAINER and DSN), reason="FINDINGS_TEST_DB and FINDINGS_TEST_DSN not set"
+)
+
+
+def save(upload: Upload) -> None:
+    # As the writer role, so the test also checks its grants cover the columns.
+    assert DSN is not None
+    PostgresStore(lambda: psycopg.connect(DSN)).save(upload)
 
 
 def psql(sql: str) -> str:
@@ -44,8 +55,8 @@ def psql(sql: str) -> str:
 def test_a_report_round_trips_through_the_store() -> None:
     run_id = "test-round-trip"
     findings = parse(FIXTURE.read_text())
-    # Values chosen to break a hand-built array literal or CSV field.
-    awkward = ("a,b", "{braces}", 'say "hi"', "back\\slash", "NULL", "")
+    # Values that need escaping in COPY's text format or in an array.
+    awkward = ("a,b", "{braces}", 'say "hi"', "back\\slash", "tab\there", "NULL", "")
     findings[0] = replace(findings[0], refs=awkward, title='comma, "quote"')
     scan = Scan(
         run_id,
@@ -60,8 +71,7 @@ def test_a_report_round_trips_through_the_store() -> None:
         f"DELETE FROM finding WHERE run_id = '{run_id}';"
         f"DELETE FROM scan WHERE run_id = '{run_id}';"
     )
-    # As the writer role, so the test also checks its grants cover the columns.
-    psql("SET ROLE lab_writer;\n" + script(scan, findings))
+    save(package_upload(scan, findings))
 
     rows = psql(
         "SELECT vulnerability, package, status, fixed_version, cvss_score, "
@@ -80,7 +90,10 @@ def test_a_report_round_trips_through_the_store() -> None:
     )
     title, refs = back.rstrip("\n").split("|", 1)
     assert title == 'comma, "quote"'
-    assert refs == '{"a,b","{braces}","say \\"hi\\"","back\\\\slash","NULL",""}'
+    assert (
+        refs
+        == '{"a,b","{braces}","say \\"hi\\"","back\\\\slash","tab\there","NULL",""}'
+    )
 
 
 def test_a_zap_report_round_trips_through_the_store() -> None:
@@ -99,7 +112,7 @@ def test_a_zap_report_round_trips_through_the_store() -> None:
         f"DELETE FROM app_finding WHERE run_id = '{run_id}';"
         f"DELETE FROM scan WHERE run_id = '{run_id}';"
     )
-    psql("SET ROLE lab_writer;\n" + app_script(scan, findings))
+    save(app_upload(scan, findings))
 
     rows = psql(
         "SELECT key, severity, cardinality(urls) FROM app_finding "
@@ -109,3 +122,28 @@ def test_a_zap_report_round_trips_through_the_store() -> None:
     # The informational level, new with this table, is accepted.
     assert "10109|info|3" in rows
     assert "10055-4|medium|3" in rows
+
+
+def test_a_rejected_row_stores_nothing_of_the_report() -> None:
+    run_id = "test-rejected-row"
+    findings = zap.parse(ZAP_FIXTURE.read_text())
+    # A severity the table's CHECK refuses, on the last row.
+    findings[-1] = replace(findings[-1], severity="severe")
+    scan = Scan(
+        run_id,
+        "zap-baseline",
+        "27d8ae2",
+        "zap",
+        "2026-12-06T22:06:06Z",
+        "2026-12-06T22:08:18Z",
+    )
+    psql(
+        f"DELETE FROM app_finding WHERE run_id = '{run_id}';"
+        f"DELETE FROM scan WHERE run_id = '{run_id}';"
+    )
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        save(app_upload(scan, findings))
+
+    # The scan row went in before the findings did, and is gone with them.
+    assert psql(f"SELECT count(*) FROM scan WHERE run_id = '{run_id}'") == "0\n"

@@ -83,25 +83,18 @@ class Outcome:
 
 
 def connect(runner: CommandRunner, region: str) -> psycopg.Connection[Any]:
-    """Connect to the store as lab_writer, with the secret uploads use."""
-    secret = store.connection(runner, region)
-    # sslmode=require for the reason lab.store.upload gives. Keepalives make a
-    # connection the network dropped fail, so systemd restarts the worker
-    # instead of it LISTENing on a dead connection forever.
-    return psycopg.connect(
-        host=secret.host,
-        port=secret.port,
-        dbname=secret.dbname,
-        user=secret.username,
-        password=secret.password,
-        sslmode="require",
-        connect_timeout=10,
+    """Connect to the store as lab_writer, as the uploads do."""
+    # Keepalives make a connection the network dropped fail, so systemd
+    # restarts the worker instead of it LISTENing on a dead connection forever.
+    return store.connect(
+        runner,
+        region,
+        "lab worker",
         keepalives=1,
         keepalives_idle=60,
         keepalives_interval=10,
         keepalives_count=3,
         autocommit=True,
-        application_name="lab worker",
     )
 
 

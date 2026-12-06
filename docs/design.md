@@ -633,8 +633,8 @@ The schema is `terraform/findings-schema.sql`, applied at every boot; every chan
 to it is additive and idempotent, so a boot migrates the existing data in place.
 
 ```text
-  scanner box: lab ── psql COPY ... FROM STDIN (CSV), as lab_writer ──┐
-                                                                      ▼
+  scanner box: lab ── psycopg COPY ... FROM STDIN, as lab_writer ──┐
+                                                                    ▼
   findings box:  findings-db  ── scan    (run_id, job, precogly_sha, tool, started, finished)
                               └─ finding (run_id, job, vulnerability, purl, ...)
                                       ▲
@@ -654,9 +654,15 @@ to it is additive and idempotent, so a boot migrates the existing data in place.
    but cannot rewrite or delete history.
 4. **`lab_reader` can only SELECT**, on `scan` and `finding`. It is the app's role
    ([The findings app](#the-findings-app)).
-5. **The upload is `psql` from the `postgres` image on the scanner box,** not a Python
-   driver, so it stays a `Command` that `--dry-run` shows. The report's values travel
-   as quoted CSV through `COPY`, never as SQL, in one transaction per job.
+5. **The upload is psycopg's `COPY`,** the driver `lab worker` already holds, in
+   one transaction per job. The report's values travel as `COPY` data, never as
+   SQL, and psycopg converts `None` to NULL and lists to arrays, so `lab` writes
+   no escaping of its own. A run takes a store beside its command runner: the
+   real one connects as `lab_writer`, a dry run's prints what it would store,
+   and the run tests' records the rows. Rejected: `psql` from the `postgres`
+   image, the first upload. It kept the upload a `Command` the dry run printed,
+   but it needed hand-written CSV and array quoting, a 169 MB image on the
+   scanner box, and a second way into the store beside the worker's.
 6. **What a finding keeps.** The identity columns (vulnerability, purl, package,
    version, severity and its source) and, from Trivy, `status` (checked against
    trivy-db's set: `unknown`, `not_affected`, `affected`, `fixed`,
@@ -1044,8 +1050,8 @@ What it costs:
 - The schema change replaces the findings box, which keeps its data volume. The new
   service replaces the scanner box, which loses its run directories (raw reports,
   already in the store) and its image cache.
-- `lab` gains psycopg, its second dependency, and a second way to reach the store
-  beside the psql uploads.
+- `lab` gains psycopg, its second dependency. The uploads moved onto it later
+  (The findings store, item 5).
 
 ## The AI layer
 
