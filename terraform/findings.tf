@@ -1,6 +1,6 @@
 # The findings box: runs cloudflared, the findings store's Postgres
 # (findings_store.tf) and the findings app (app/). The tunnel lives here rather
-# than on the instance so a compromised target holds no tunnel credential (D17).
+# than on the instance so a compromised target holds no tunnel credential (docs/design.md, "Access").
 
 resource "aws_iam_role" "findings" {
   name = "${var.project}-findings"

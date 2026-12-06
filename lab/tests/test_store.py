@@ -27,8 +27,11 @@ pytestmark = pytest.mark.skipif(not CONTAINER, reason="FINDINGS_TEST_DB is not s
 def psql(sql: str) -> str:
     assert CONTAINER is not None
     return subprocess.run(
-        ("docker", "exec", "-i", CONTAINER, "psql", "-U", "postgres", "-d", "findings")
-        + ("-v", "ON_ERROR_STOP=1", "--no-psqlrc", "-qtA", "--single-transaction"),
+        (
+            *("docker", "exec", "-i", CONTAINER),
+            *("psql", "-U", "postgres", "-d", "findings", "-v", "ON_ERROR_STOP=1"),
+            *("--no-psqlrc", "-qtA", "--single-transaction"),
+        ),
         input=sql,
         capture_output=True,
         text=True,

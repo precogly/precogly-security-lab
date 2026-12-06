@@ -26,7 +26,7 @@ in one transaction; the others' reports stay on the box only.
 ## Adding a job
 
 A job is a TOML file in `src/lab/jobs/`. The contract every job gets, and the
-reasoning behind it, is in [`docs/design.md`](../docs/design.md), D14.
+reasoning behind it, is in [`docs/design.md`](../docs/design.md#the-scanner-box-and-lab).
 
 ```toml
 name      = "zap-baseline"                     # must match the file name

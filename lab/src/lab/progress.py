@@ -2,7 +2,7 @@
 spinner for each job still running.
 
 No scanner reports how far through it is when it has no terminal of its own
-(docs/design.md, D14), so a running job shows a spinner and the time it has
+(docs/design.md, "Remote runs"), so a running job shows a spinner and the time it has
 taken, never a percentage.
 """
 

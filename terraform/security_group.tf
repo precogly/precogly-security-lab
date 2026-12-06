@@ -25,7 +25,7 @@
 # it, so these describe the group's role rather than its current rules.
 #
 # NOTE: the instance's description still says "reached only over the
-# tailnet", from before D17. It stays wrong rather than force a replacement.
+# tailnet", from before Cloudflare Access replaced Tailscale. It stays wrong rather than force a replacement.
 
 resource "aws_security_group" "precogly" {
   name        = "${var.project}-precogly"
@@ -50,7 +50,7 @@ resource "aws_security_group" "scanner" {
 }
 
 # The findings box holds the tunnel's credential, kept off the instance so a
-# compromised target cannot impersonate the lab's front door (D17).
+# compromised target cannot impersonate the lab's front door (docs/design.md, "Access").
 resource "aws_security_group" "findings" {
   name        = "${var.project}-findings"
   description = "Findings box: cloudflared, and later the findings app"

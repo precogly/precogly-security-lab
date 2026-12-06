@@ -7,8 +7,8 @@ INSERT INTO scan VALUES
   ('20261205T010000Z-1111111', 'trivy-backend', '1111111bbbb', 'trivy',
    '2026-12-05T01:00:00Z', '2026-12-05T01:01:00Z');
 
--- The newer run. django's row has every D20 column; the others are as stored
--- before D20, with those columns NULL.
+-- The newer run. django's row has every detail column; the others are as stored
+-- before those columns existed, with them NULL.
 INSERT INTO finding (run_id, job, vulnerability, purl, package, version, severity,
                      severity_source, status, fixed_version, title, cvss_score,
                      cvss_source, cwe, published, refs) VALUES

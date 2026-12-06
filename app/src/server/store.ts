@@ -52,7 +52,7 @@ const FINDING = `
 
 // A finding's identity across runs: the vulnerability and the purl without
 // its version, so an upgrade that leaves a CVE open is the same finding
-// (docs/design.md, D20). A purl's version runs from its '@' to its qualifiers
+// (docs/design.md, "The findings store"). A purl's version runs from its '@' to its qualifiers
 // ('?') or subpath ('#'); an npm scope's '@' is written %40, so the first '@'
 // starts the version.
 //

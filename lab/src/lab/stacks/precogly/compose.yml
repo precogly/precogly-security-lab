@@ -1,5 +1,5 @@
 # A throwaway Precogly for one job: its own database, seeded fresh, on a network
-# with no way out (docs/design.md, D13). lab sets every ${...} below, starts it as
+# with no way out (docs/design.md, "The cross-tenant harness"). lab sets every ${...} below, starts it as
 # its own Compose project, runs the job on its network, and deletes it all after.
 #
 # The settings copy the instance's (terraform/precogly-user-data.sh.tftpl), so a

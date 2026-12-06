@@ -1,5 +1,5 @@
 # How people reach Precogly and the findings app: a browser, an emailed
-# one-time PIN, and a Cloudflare tunnel (docs/design.md, D17).
+# one-time PIN, and a Cloudflare tunnel (docs/design.md, "Access").
 #
 #   browser ──► Cloudflare edge ──► Access: is this email allowed?
 #                                     │ yes
@@ -46,7 +46,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "lab" {
         hostname = local.precogly_fqdn
         # The origin is the instance's own name, so Caddy sees the Host and SNI
         # it serves. no_tls_verify, because Caddy's certificate comes from
-        # `tls internal`, whose root nothing trusts (D17, open question 1).
+        # `tls internal`, whose root nothing trusts (docs/design.md, "Access", item 8).
         service = "https://${local.precogly_fqdn}"
         origin_request = {
           no_tls_verify = true
