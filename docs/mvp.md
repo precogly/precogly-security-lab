@@ -81,15 +81,18 @@ so it cannot be the target. Met 2026-12-06: run `20261206T054121Z-891a2d7` store
 
 ### 3. Findings app
 
-- [ ] An API over the store.
-- [ ] Argus's `FindingsTable` and `DetailDrawer` over that API, at `findings.<domain>`.
+- [x] An API over the store.
+- [x] Argus's `FindingsTable` and `DetailDrawer` over that API, at `findings.<domain>`.
       Argus's Firebase auth and its `FleetTriage` model stay behind: the model is
       shaped around a Dependabot alert and its fix PR.
-- [ ] The app verifies the JWT Access signs (`Cf-Access-Jwt-Assertion`) on every
+- [x] The app verifies the JWT Access signs (`Cf-Access-Jwt-Assertion`) on every
       request and takes the user from it.
+- [x] What a finding needs to be acted on (D20): fix status and version, CVSS,
+      CWE, advisory text and links; base image apart from application; new and gone
+      against the job's previous run; filters, sorting and CSV export.
 
 Done when a guest sees step 2's run in the app, and a request without a valid JWT is
-refused.
+refused. Done on 2026-12-06.
 
 ### 4. Delete SecObserve
 
