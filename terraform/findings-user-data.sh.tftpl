@@ -25,13 +25,16 @@ POSTGRES_IMAGE=postgres:18.7
 
 export DEBIAN_FRONTEND=noninteractive
 
-# Ubuntu's chrony uses its own NTS pools, on TCP 4460, which the security group
-# does not allow out, so the clock never synced and the findings app refused
-# fresh Access tokens. Amazon Time Sync is link-local, so no rule is needed.
-cat > /etc/chrony/sources.d/amazon-time-sync.sources <<'CHRONY'
-server 169.254.169.123 prefer iburst minpoll 4 maxpoll 4
-CHRONY
-chronyc reload sources
+# The image points chrony at Amazon Time Sync (conf.d/00-cpc.conf) and at
+# Ubuntu's NTS pools. The pools need TCP 4460 out, which the security group
+# does not allow. While any authenticated source is configured, chrony will not
+# select the unauthenticated Amazon one. With both in place the clock never
+# synced, so the findings app refused fresh Access tokens.
+#
+# NOTE: no package owns the pools file. If a chrony upgrade writes it again,
+# the clock stops syncing; `chronyc tracking` shows a zero Reference ID.
+rm /etc/chrony/sources.d/ubuntu-ntp-pools.sources
+systemctl restart chrony
 
 # cloudflared from Cloudflare's own repository, unpinned, as Tailscale was: it
 # is the only way people reach the lab, and a stale one is worse than an
