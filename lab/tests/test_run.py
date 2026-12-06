@@ -28,8 +28,7 @@ TARGET = load_target(Path(str(files("lab") / "targets" / "pentest.toml")))
 
 def lab_box(box: FakeRunner | None = None) -> FakeRunner:
     box = box or FakeRunner()
-    box.on("tailscale", "status", stdout='{"MagicDNSSuffix": "tail1234.ts.net"}')
-    box.on("tailscale", "ip", stdout="100.64.0.7\n")
+    box.on("getent", stdout="10.0.3.17       STREAM precogly.benchshed.com\n")
     box.on("aws", "ssm", stdout=SHA + "\n")
     # No built images yet.
     box.on("docker", "image", "inspect", returncode=1)
@@ -52,9 +51,9 @@ def test_dry_run_reads_for_real_and_changes_nothing(tmp_path: Path) -> None:
     assert "tee" in printed[1]
     docker_run = next(line for line in printed if "docker run" in line)
     assert "docker run" in docker_run
-    assert "pentest.tail1234.ts.net:100.64.0.7" in docker_run
+    assert "precogly.benchshed.com:10.0.3.17" in docker_run
     assert f"{tmp_path}/runs/{rid}/zap-baseline:/zap/wrk" in docker_run
-    assert "https://pentest.tail1234.ts.net" in docker_run
+    assert "https://precogly.benchshed.com" in docker_run
 
 
 def test_a_job_with_inputs_builds_them_once_for_the_commit(tmp_path: Path) -> None:

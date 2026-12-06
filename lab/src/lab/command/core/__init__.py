@@ -3,8 +3,8 @@
 Every process lab starts is a `Command`, and every HTTP call an `HttpRequest`;
 each says whether it only reads (`Effect.READ`) or changes something
 (`Effect.WRITE`). `DryRunRunner` performs the reads and prints the writes, so
-`--dry-run` sees the real SHA, tailnet and addresses without building, running
-or uploading anything.
+`--dry-run` sees the real SHA and target address without building or running
+anything.
 """
 
 from lab.command.core.effect import CommandError, CommandTimeout, Effect

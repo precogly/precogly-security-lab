@@ -6,13 +6,16 @@ Precogly instance and keeps its report. It runs on the scanner box.
 ```text
 lab jobs                    list jobs; fail on any that do not load
 lab run <job>... | --all    run jobs; print where each report is
-lab run <job> --dry-run     read the real tailnet, address and commit; print every
-                            change a run would make; make none
+lab run <job> --dry-run     read the real address and commit; print every change a
+                            run would make; make none
 lab run --all --remote      from a laptop: run on the scanner box, and follow it
 lab run --remote --attach   follow the scanner box's run in progress
 lab run --remote --stop     stop it, clean up, and report anything left behind
-lab open [precogly] [-n]    open Precogly in the browser (-n prints the URL)
 ```
+
+Jobs reach the target at `https://precogly.benchshed.com`, which only the
+scanner box resolves to the instance's private address. Anywhere else the name
+is Cloudflare's, so `lab run` refuses to start there.
 
 A run's files land in `/var/lib/lab/runs/<run-id>/<job>/` on the scanner box:
 the report, the container's `job.log`, and `meta.json` with the status, exit

@@ -2,12 +2,13 @@
 # agents run against the Precogly instance. A box of its own, rather than
 # teammates' laptops, because an autonomous agent runs commands its model
 # chooses, and on a laptop it would run them beside that person's files and
-# credentials. Joined to the tailnet as tag:scanner, whose only grant is
-# tag:precogly on 443. People get a shell over Tailscale SSH.
+# credentials. Inside the VPC it reaches the Precogly instance's 443 and
+# nothing else. The operator gets a shell with `ssh scanner`, carried by SSM
+# Session Manager, so no inbound port is open.
 #
-# The same shape as precogly.tf, written out again rather than shared: the two
-# differ in tag, size, disk, user data and what the role may read, and a module
-# for two boxes would hide those differences behind arguments.
+# The same shape as precogly.tf, written out again rather than shared, because
+# the boxes differ in size, disk, user data and what the role may read. A
+# module would hide those differences behind arguments.
 
 # uv for installing lab, at the version lab's pyproject.toml requires, so the box
 # and every developer run the same uv. regex() fails the plan if the line is
@@ -19,27 +20,19 @@ locals {
   )[0]
 }
 
-# Empty until filled by hand, as in precogly.tf, and for the same reasons.
-resource "aws_secretsmanager_secret" "scanner_authkey" {
-  name                    = "${var.project}/scanner-authkey"
-  description             = "One-off, pre-approved Tailscale auth key tagged tag:scanner. Read at the scanner box's first boot only."
-  recovery_window_in_days = 0
-}
-
 # The box's SSH host keys, saved by the first box and restored by every later
-# one, so a replacement keeps the host key people's ssh already trusts. Anyone
-# who can read this through the box's role already has root on the box, and so
-# its keys.
+# one, so a replacement keeps the host key the operator's ssh already trusts.
+# The box's role can read this, and root on the box has the keys already, so
+# the role learns nothing new.
 resource "aws_secretsmanager_secret" "scanner_ssh_host_keys" {
   name                    = "${var.project}/scanner-ssh-host-keys"
   description             = "The scanner box's SSH host keys, as JSON {rsa, ecdsa, ed25519}. Written by the first box, restored by every replacement."
   recovery_window_in_days = 0
 }
 
-# Read its own auth key (and overwrite it once spent) and the commit the
-# instance runs, plus SSM. In particular, no access to the instance's secret: an
-# agent that takes over this box should learn nothing it could use to join the
-# tailnet as tag:precogly.
+# Read and write its own SSH host keys and read the commit the instance runs,
+# plus SSM. In particular, no access to the tunnel token: an agent that takes
+# over this box must not be able to run the lab's tunnel elsewhere.
 resource "aws_iam_role" "scanner" {
   name = "${var.project}-scanner"
 
@@ -53,10 +46,9 @@ resource "aws_iam_role" "scanner" {
   })
 }
 
-# As in precogly.tf: PutSecretValue on this one secret, for overwriting the key
-# after joining.
-resource "aws_iam_role_policy" "scanner_authkey" {
-  name = "own-authkey"
+# PutSecretValue, because the first box writes the keys it generated.
+resource "aws_iam_role_policy" "scanner_host_keys" {
+  name = "own-host-keys"
   role = aws_iam_role.scanner.id
 
   policy = jsonencode({
@@ -67,10 +59,7 @@ resource "aws_iam_role_policy" "scanner_authkey" {
         "secretsmanager:GetSecretValue",
         "secretsmanager:PutSecretValue",
       ]
-      Resource = [
-        aws_secretsmanager_secret.scanner_authkey.arn,
-        aws_secretsmanager_secret.scanner_ssh_host_keys.arn,
-      ]
+      Resource = aws_secretsmanager_secret.scanner_ssh_host_keys.arn
     }]
   })
 }
@@ -136,13 +125,10 @@ resource "aws_instance" "scanner" {
   }
 
   user_data = templatefile("${path.module}/scanner-user-data.sh.tftpl", {
-    region               = var.region
-    authkey_secret_arn   = aws_secretsmanager_secret.scanner_authkey.arn
-    tailscale_hostname   = "scanner"
-    tailscale_tag        = "tag:scanner"
-    tailnet_domain       = var.tailnet_domain
-    uv_version           = local.uv_version
-    host_keys_secret_arn = aws_secretsmanager_secret.scanner_ssh_host_keys.arn
+    region                  = var.region
+    uv_version              = local.uv_version
+    host_keys_secret_arn    = aws_secretsmanager_secret.scanner_ssh_host_keys.arn
+    operator_ssh_public_key = trimspace(var.operator_ssh_public_key)
   })
 
   user_data_replace_on_change = true

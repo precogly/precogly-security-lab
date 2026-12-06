@@ -16,8 +16,9 @@ class Run:
     precogly_sha: str
     target_url: str
     target_host: str
-    # The target's tailnet address. Containers are on Docker's bridge network
-    # and do not see MagicDNS, so the host is pinned to it with --add-host.
+    # The target's private address, as the box resolved it before the run.
+    # Pinned with --add-host so every job in a run scans the address lab checked
+    # was private, whatever resolver Docker hands the container.
     target_ip: str
     out_dir: Path
     target_json: Path
@@ -64,13 +65,13 @@ def run_args(job: Job, run: Run) -> list[str]:
         container_name(job, run),
         # Never --network host. With the box's metadata hop limit at 1, a bridge
         # container cannot reach the metadata service, so cannot take the box's
-        # role, which can read the jobs' secrets.
+        # role, which can read the box's SSH host keys.
         "--network",
         run.network,
     ]
     if run.network == "bridge":
         # On a stack network Docker DNS resolves `backend`; an /etc/hosts entry
-        # would override it with the shared instance's tailnet address.
+        # would override it with the shared instance's address.
         args += ["--add-host", f"{run.target_host}:{run.target_ip}"]
     if job.entrypoint:
         args += ["--entrypoint", job.entrypoint]

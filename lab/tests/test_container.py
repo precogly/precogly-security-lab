@@ -11,9 +11,9 @@ from lab.job import Input, Job
 RUN = Run(
     run_id="20261017T1630Z-94dd831",
     precogly_sha="94dd831e710fe11d7f344d0cddee3003c8819f2f",
-    target_url="https://pentest.tail1234.ts.net",
-    target_host="pentest.tail1234.ts.net",
-    target_ip="100.64.0.7",
+    target_url="https://precogly.benchshed.com",
+    target_host="precogly.benchshed.com",
+    target_ip="10.0.3.17",
     out_dir=Path("/var/lib/lab/runs/20261017T1630Z-94dd831/zap"),
     target_json=Path("/var/lib/lab/runs/20261017T1630Z-94dd831/target.json"),
     inputs={Input.IMAGES: Path("/var/lib/lab/inputs/94dd831/precogly-images")},
@@ -39,12 +39,12 @@ def test_fills_placeholders_and_pins_the_target() -> None:
     assert args[-5:] == [
         "zap-baseline.py",
         "-t",
-        "https://pentest.tail1234.ts.net",
+        "https://precogly.benchshed.com",
         "-x",
         "/out/report.xml",
     ]
-    assert "pentest.tail1234.ts.net:100.64.0.7" in args
-    assert "TARGET_URL=https://pentest.tail1234.ts.net" in args
+    assert "precogly.benchshed.com:10.0.3.17" in args
+    assert "TARGET_URL=https://precogly.benchshed.com" in args
     assert "lab-20261017t1630z-94dd831-zap" in args
 
 

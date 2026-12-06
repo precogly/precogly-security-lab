@@ -46,16 +46,17 @@ Before building, settle D17's prerequisites:
 
 Then:
 
-- [ ] Create the findings box with only `cloudflared` on it. D17 puts the tunnel there
+- [x] Create the findings box with only `cloudflared` on it. D17 puts the tunnel there
       so a compromised instance holds no tunnel credential; the box gets the findings
       app in step 3.
-- [ ] Tunnel and Access application in Terraform, through the Cloudflare provider,
+- [x] Tunnel and Access application in Terraform, through the Cloudflare provider,
       with a policy listing each guest's email address for `precogly.<domain>`.
-- [ ] `ssh <box>` over SSM Session Manager as a `ProxyCommand`.
-- [ ] Scanner box to the instance's Caddy on 443 over the VPC, allowed by a security
-      group rule. The instance lists both names in `ALLOWED_HOSTS`,
-      `CSRF_TRUSTED_ORIGINS` and Caddy's site addresses.
-- [ ] Remove Tailscale: `command/tailscale.py`, `lab open`, `command/clipboard.py`,
+- [x] `ssh <box>` over SSM Session Manager as a `ProxyCommand`.
+- [x] Scanner box to the instance's Caddy on 443 over the VPC, allowed by a security
+      group rule. One name for both paths: a Route 53 private zone answers
+      `precogly.<domain>` with the instance's private address inside the VPC, so
+      `ALLOWED_HOSTS` and Caddy list one name (decided 2026-12-05).
+- [x] Remove Tailscale: `command/tailscale.py`, `lab open`, `command/clipboard.py`,
       the tailnet lookups in `main.py` and `run.py`, and the tailnet steps in every
       user-data script.
 
@@ -95,7 +96,7 @@ refused.
       need the same preparation when they move to the store.
 - [x] Terraform: `secobserve.tf`, its user-data script, and the nightly S3 backup.
 - [x] README and `docs/setup.md` stop describing SecObserve. Tailscale goes in step 1.
-- [ ] Empty the backup bucket by hand, then apply. The bucket has no `force_destroy`,
+- [x] Empty the backup bucket by hand, then apply. The bucket has no `force_destroy`,
       so the apply cannot delete it while it holds versions.
 
 Done when `terraform plan` shows no SecObserve resources and `lab run --all` finishes

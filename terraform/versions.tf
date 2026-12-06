@@ -15,12 +15,24 @@ terraform {
       source  = "hashicorp/http"
       version = "~> 3.0"
     }
+
+    # The tunnel, its DNS record and the Access application (cloudflare.tf).
+    # v5 renamed nearly every resource from v4, so examples written for v4 do
+    # not apply here.
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.30"
+    }
   }
 
   # State is local for Phase A. An S3 + DynamoDB backend is itself one of the
   # AWS lessons on the list, but bootstrapping it needs a bucket that Terraform
   # would have to create first, so it lands after the MVP thread closes rather
   # than as a chicken-and-egg detour ahead of the VPC.
+  #
+  # The state holds one credential: the tunnel token (cloudflare.tf). The state
+  # file stays on the operator's disk and is gitignored until it moves to an
+  # encrypted S3 backend.
   # TODO(phase-b): move state to S3 with DynamoDB locking.
 }
 
@@ -36,3 +48,8 @@ provider "aws" {
     }
   }
 }
+
+# Reads CLOUDFLARE_API_TOKEN from the environment, so the token never sits in a
+# file here. Run Terraform as `envchain terraform-lab terraform ...`. The token
+# reaches only the lab's zone, plus Access and tunnels account-wide.
+provider "cloudflare" {}

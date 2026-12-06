@@ -1,6 +1,7 @@
 #!/bin/bash
-# Scanner box first boot: Docker, lab's prerequisites, and the tailnet with
-# Tailscale SSH on. Rendered by templatefile() in scanner.tf.
+# Scanner box first boot: Docker, lab's prerequisites, and SSH for the
+# operator, reached over SSM Session Manager. Rendered by templatefile() in
+# scanner.tf.
 #
 # templatefile() interpolates every dollar-brace, comments included, so the
 # script below never uses that form.
@@ -9,17 +10,11 @@ set -euo pipefail
 # shellcheck disable=SC2154 # assigned by templatefile(), not by the shell
 REGION="${region}"
 # shellcheck disable=SC2154
-AUTHKEY_SECRET="${authkey_secret_arn}"
-# shellcheck disable=SC2154
-TS_HOSTNAME="${tailscale_hostname}"
-# shellcheck disable=SC2154
-TS_TAG="${tailscale_tag}"
-# shellcheck disable=SC2154
-FQDN="${tailscale_hostname}.${tailnet_domain}"
-# shellcheck disable=SC2154
 UV_VERSION="${uv_version}"
 # shellcheck disable=SC2154
 HOST_KEYS_SECRET="${host_keys_secret_arn}"
+# shellcheck disable=SC2154
+OPERATOR_KEY="${operator_ssh_public_key}"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
@@ -33,39 +28,24 @@ usermod -aG docker ubuntu
 sudo -u ubuntu -H sh -c "curl -LsSf https://astral.sh/uv/$UV_VERSION/install.sh | sh -s -- --quiet"
 install -d -o ubuntu -g ubuntu /var/lib/lab
 # uv puts tools in ~/.local/bin, on PATH only in a login shell. These make
-# `ssh ubuntu@scanner lab ...` work too. The lab link dangles until lab is
-# installed.
+# `ssh scanner lab ...` work too. The lab link dangles until lab is installed.
 ln -sf /home/ubuntu/.local/bin/uv /usr/local/bin/uv
 ln -sf /home/ubuntu/.local/bin/lab /usr/local/bin/lab
 
-# The AWS CLI, to read the auth key. The Ubuntu AMI does not ship it; the snap
-# is the distribution AWS documents for Ubuntu.
+# The AWS CLI, for the host-key secret. The Ubuntu AMI does not ship it; the
+# snap is the distribution AWS documents for Ubuntu.
 snap install aws-cli --classic
 
-# Waits for an auth key to be put in by hand, skipping the placeholder the last
-# box left; see precogly-user-data.sh.tftpl for why both halves are needed.
-read_authkey() {
-  local secret_id="$1" deadline=$((SECONDS + 3600)) value
-  while true; do
-    value="$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "$secret_id" \
-      --query SecretString --output text 2>/dev/null || true)"
-    if [[ "$value" == tskey-auth-* ]]; then
-      printf '%s\n' "$value"
-      return 0
-    fi
-    if ((SECONDS >= deadline)); then
-      echo "gave up waiting for a tskey-auth- value in $secret_id" >&2
-      return 1
-    fi
-    echo "waiting for a tskey-auth- value in $secret_id" >&2
-    sleep 30
-  done
-}
+# The operator's key. SSH arrives through SSM Session Manager as a connection
+# from the SSM agent on this box, so no inbound rule exists for port 22. The
+# key therefore opens nothing from the internet.
+install -d -m 700 -o ubuntu -g ubuntu /home/ubuntu/.ssh
+install -m 600 -o ubuntu -g ubuntu /dev/null /home/ubuntu/.ssh/authorized_keys
+printf '%s\n' "$OPERATOR_KEY" > /home/ubuntu/.ssh/authorized_keys
 
-# One SSH identity across replacements, so `ssh ubuntu@scanner` never sees a
-# changed host key. Tailscale SSH presents /etc/ssh's host keys when it can
-# read them (ssh/tailssh/hostkeys.go, v1.104.1). The first box saves the keys
-# cloud-init generated; every later box restores them, before Tailscale starts.
+# One SSH identity across replacements, so `ssh scanner` never sees a changed
+# host key. The first box saves the keys cloud-init generated; every later box
+# restores them.
 SAVED_KEYS="$(aws secretsmanager get-secret-value --region "$REGION" \
   --secret-id "$HOST_KEYS_SECRET" --query SecretString --output text 2>/dev/null || true)"
 if jq -e 'has("ed25519")' >/dev/null 2>&1 <<<"$SAVED_KEYS"; then
@@ -75,6 +55,9 @@ if jq -e 'has("ed25519")' >/dev/null 2>&1 <<<"$SAVED_KEYS"; then
     jq -r --arg t "$type" '.[$t]' <<<"$SAVED_KEYS" > "$key"
     ssh-keygen -y -f "$key" > "$key.pub"
   done
+  # sshd reads its host keys when it starts. On Ubuntu it is socket-activated
+  # and may not have started yet; try-restart restarts it only if it has.
+  systemctl try-restart ssh.service
   echo "restored the saved SSH host keys"
 else
   jq -n --rawfile rsa /etc/ssh/ssh_host_rsa_key \
@@ -87,40 +70,4 @@ else
 fi
 unset SAVED_KEYS
 
-# shellcheck source=/dev/null
-. /etc/os-release
-curl -fsSLo /usr/share/keyrings/tailscale-archive-keyring.gpg \
-  "https://pkgs.tailscale.com/stable/ubuntu/$VERSION_CODENAME.noarmor.gpg"
-curl -fsSLo /etc/apt/sources.list.d/tailscale.list \
-  "https://pkgs.tailscale.com/stable/ubuntu/$VERSION_CODENAME.tailscale-keyring.list"
-apt-get update
-apt-get install -y tailscale
-systemctl enable --now tailscaled
-
-# Two differences from the instance:
-#
-# --ssh turns on Tailscale SSH, so people get a shell here by tailnet identity,
-# with no key and no IAM user. The policy's `ssh` rule decides who, and as
-# which local user (docs/setup.md).
-#
-# DNS is accepted (the default), because scanners have to resolve the
-# instance's ts.net name, which only MagicDNS answers.
-install -m 600 /dev/null /run/tailscale-authkey
-read_authkey "$AUTHKEY_SECRET" > /run/tailscale-authkey
-tailscale up \
-  --auth-key=file:/run/tailscale-authkey \
-  --advertise-tags="$TS_TAG" \
-  --hostname="$TS_HOSTNAME" \
-  --ssh
-rm -f /run/tailscale-authkey
-
-# The key is spent; overwrite it so the next box waits for a fresh one.
-aws secretsmanager put-secret-value --region "$REGION" --secret-id "$AUTHKEY_SECRET" \
-  --secret-string spent >/dev/null
-
-ACTUAL_FQDN="$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')"
-if [[ "$ACTUAL_FQDN" != "$FQDN" ]]; then
-  echo "joined as $ACTUAL_FQDN, expected $FQDN: remove the old node from the Machines page and replace this instance" >&2
-  exit 1
-fi
-echo "scanner box is up at $FQDN; ssh ubuntu@$TS_HOSTNAME"
+echo "scanner box is up; ssh scanner"

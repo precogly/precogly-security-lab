@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import string
 import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -26,23 +25,19 @@ class Login:
 @dataclass(frozen=True)
 class Target:
     name: str
-    # Holds `{tailnet}`, the tailnet's MagicDNS suffix, which differs per
-    # deployment and so is never written into the repository.
-    url_template: str
+    url: str
     logins: tuple[Login, ...]
 
-    def url(self, tailnet: str) -> str:
-        return self.url_template.format(tailnet=tailnet)
-
-    def host(self, tailnet: str) -> str:
-        host = urlsplit(self.url(tailnet)).hostname
+    @property
+    def host(self) -> str:
+        host = urlsplit(self.url).hostname
         assert host, "a validated url always has a host"
         return host
 
-    def as_json(self, tailnet: str) -> str:
+    def as_json(self) -> str:
         """What a job reads at /run/lab/target.json."""
         logins = [asdict(login) for login in self.logins]
-        return json.dumps({"url": self.url(tailnet), "logins": logins}, indent=2)
+        return json.dumps({"url": self.url, "logins": logins}, indent=2)
 
 
 def load_target(path: Path) -> Target:
@@ -68,10 +63,7 @@ def _parse(raw: dict[str, Any], stem: str) -> Target:
     url = raw.get("url")
     if not isinstance(url, str):
         raise TargetError("url must be a string")
-    used = {f for _, f, _, _ in string.Formatter().parse(url) if f is not None}
-    if unknown_fields := used - {"tailnet"}:
-        raise TargetError(f"url uses {sorted(unknown_fields)}; only {{tailnet}}")
-    parts = urlsplit(url.format(tailnet="example.ts.net"))
+    parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname:
         raise TargetError(f"url {url!r} must be https:// with a host")
 
@@ -86,6 +78,6 @@ def _parse(raw: dict[str, Any], stem: str) -> Target:
 
     return Target(
         name=name,
-        url_template=url,
+        url=url,
         logins=tuple(Login(**login) for login in logins),
     )

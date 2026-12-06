@@ -30,7 +30,8 @@ from pathlib import PurePosixPath
 from lab.command import Command, CommandError, CommandRunner, Effect
 from lab.events import VERSION, Event
 
-# Tailscale SSH, as the user lab runs as on the box.
+# The `scanner` host alias from the operator's ~/.ssh/config, which carries SSH
+# over SSM Session Manager (docs/setup.md), as the user lab runs as on the box.
 SCANNER = "ubuntu@scanner"
 UNIT = "lab-run"
 EVENTS = PurePosixPath("/var/lib/lab/events")

@@ -3,26 +3,33 @@
 Precogly's security lab: a Precogly deployment for scanners and pentest agents to
 attack.
 
-It runs on AWS, reachable only over Tailscale. It is not a hosting offering
-([#66][66]).
+It runs on AWS. People reach it in a browser through Cloudflare Access, with an
+emailed one-time PIN; nothing on the internet reaches a box. It is not a hosting
+offering ([#66][66]).
 
 ## How it works
 
 ```text
-  you, teammates ──┐
-                   ├── tailnet (policy decides) ──►  pentest       Precogly, as its AWS guide
-  scanner box ─────┘                                 :443          deploys it; reaches nothing
-       │
+  you, teammates ── browser, PIN ──► Cloudflare Access ── tunnel ──► findings box
+                                                                     (cloudflared)
+                                                                         │
+                                                                         ▼ :443
+  scanner box ── VPC, private name ─────────────────────────────►  precogly   Precogly, as its
+       │                                                           instance   AWS guide deploys it
        │  scanners and agents run here; `lab` runs each one and keeps
        │  its report in the run's directory on the box
+  operator ── ssh scanner, over SSM Session Manager ──► any box
 ```
 
-- **pentest** is Precogly at the latest commit of `main`, deployed with Precogly's
+- **precogly** is Precogly at the latest commit of `main`, deployed with Precogly's
   own [AWS self-hosting guide][guide] and its seed data: two organizations, so
-  cross-tenant access can be tested.
+  cross-tenant access can be tested. Everyone uses one name,
+  `precogly.benchshed.com`; scanners resolve it to the instance's private address
+  and skip Cloudflare.
 - **scanner** is where every scanner and AI pentest agent runs, on its own box so
-  that untrusted code stays off teammates' laptops. People reach it over Tailscale
-  SSH.
+  that untrusted code stays off teammates' laptops.
+- **findings** runs `cloudflared`, so the tunnel's credential is not on the
+  target. The findings app will run here too.
 
 There is no findings record yet. SecObserve held the findings until 2026-12. Its
 replacement, the lab's own store and findings app, is planned in
@@ -34,27 +41,28 @@ file, not another script. See [`lab/README.md`](lab/README.md).
 ## Repository layout
 
 ```text
-  terraform/   the network and the two boxes, each with its first-boot script
+  terraform/   the network, the three boxes with their first-boot scripts, and
+               the Cloudflare tunnel and Access application
   lab/         the `lab` CLI and the cross-tenant harness (Python, uv)
   docs/
-    setup.md   standing the lab up: Tailscale, Terraform, auth keys, checks
+    setup.md   standing the lab up: accounts, Terraform, SSH over SSM, checks
     design.md  why it is built this way: decisions, rejected alternatives, phases
-    mvp.md     the next steps: Cloudflare Access, the findings store and app
+    mvp.md     the next steps: the findings store and app
 ```
 
 ## Getting started
 
-Follow [`docs/setup.md`](docs/setup.md): tailnet DNS and policy, `terraform apply`,
-an auth key per box, then the checks.
+Follow [`docs/setup.md`](docs/setup.md): the Cloudflare token, `terraform apply`,
+an `~/.ssh/config` entry, then the checks.
 
 ## Status
 
 | | |
 |---|---|
-| Network, Precogly, scanner box | running, with isolation checked |
+| Network, Precogly, scanner and findings boxes | built on Cloudflare Access and SSM; setup.md's checks not yet run since the move off Tailscale |
 | `lab` CLI | `lab jobs`, `lab run`, `--dry-run`; reports kept on the scanner box |
 | Jobs | `semgrep`, `trivy-*`, `zap-baseline`, `schemathesis` |
-| `lab run --remote` (run from a laptop, follow) | built; checked end to end on the scanner box |
+| `lab run --remote` (run from a laptop, follow) | built; checked end to end over Tailscale SSH, not yet over SSM |
 | `lab run --check` | designed, not built |
 | Findings store and app | planned, [`docs/mvp.md`](docs/mvp.md) steps 2 and 3 |
 | Cross-tenant harness | stack and fuzzing checked; authorization oracle and milestone probes still under review |

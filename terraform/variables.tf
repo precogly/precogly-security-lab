@@ -16,20 +16,43 @@ variable "vpc_cidr" {
   default     = "10.0.0.0/16"
 }
 
-variable "tailnet_domain" {
-  description = "The tailnet's MagicDNS suffix, as shown on the admin console's DNS page, e.g. \"tail1234.ts.net\". Every URL is https://<machine>.<tailnet_domain>."
+variable "domain" {
+  description = "The Cloudflare zone the lab's names live in. Shared with projects outside the lab, so the lab only ever touches the hostnames it names."
   type        = string
+  default     = "benchshed.com"
+}
+
+variable "precogly_hostname" {
+  description = "First label of the instance's name: people and scanners both reach https://<precogly_hostname>.<domain>. Public DNS, so it must not carry anything sensitive."
+  type        = string
+  default     = "precogly"
+}
+
+variable "cloudflare_account_id" {
+  description = "The Cloudflare account that owns the zone, the tunnel and the Access application (dashboard, account home, Account ID)."
+  type        = string
+}
+
+variable "access_emails" {
+  description = "Email addresses Cloudflare Access lets in, each by an emailed one-time PIN. Kept in terraform.tfvars, out of the repository."
+  type        = list(string)
 
   validation {
-    condition     = endswith(var.tailnet_domain, ".ts.net") && !startswith(var.tailnet_domain, ".")
-    error_message = "tailnet_domain is the suffix alone, ending in .ts.net, with no leading dot: e.g. \"tail1234.ts.net\"."
+    # An empty include list would make the Access policy match nobody, which
+    # Cloudflare accepts; the failure would show up only at the login page.
+    condition     = length(var.access_emails) > 0
+    error_message = "access_emails needs at least one address, or nobody can log in."
   }
 }
 
-variable "instance_name" {
-  description = "The Precogly instance's tailnet machine name, and so its URL's first label. It is published in Certificate Transparency logs, so it must not carry anything sensitive."
+variable "operator_ssh_public_key" {
+  description = "The operator's SSH public key, one line, installed for `ubuntu` on the scanner box. SSH reaches the box over SSM Session Manager, so the key alone opens nothing from the internet."
   type        = string
-  default     = "pentest"
+
+  validation {
+    condition     = can(regex("^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+( .*)?$", trimspace(var.operator_ssh_public_key)))
+    error_message = "operator_ssh_public_key is one public key line, such as the contents of ~/.ssh/id_ed25519.pub."
+  }
 }
 
 variable "precogly_branch" {
