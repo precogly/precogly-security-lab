@@ -1,7 +1,6 @@
-# The findings box: runs cloudflared and the findings store's Postgres
-# (findings_store.tf), and the findings app from MVP step 3 (docs/mvp.md). The
-# tunnel lives here rather than on the instance so a compromised target holds
-# no tunnel credential (D17).
+# The findings box: runs cloudflared, the findings store's Postgres
+# (findings_store.tf) and the findings app (app/). The tunnel lives here rather
+# than on the instance so a compromised target holds no tunnel credential (D17).
 
 resource "aws_iam_role" "findings" {
   name = "${var.project}-findings"
@@ -73,6 +72,8 @@ resource "aws_instance" "findings" {
     db_secret_arn    = aws_secretsmanager_secret.findings_db.arn
     data_volume_id   = aws_ebs_volume.findings_data.id
     schema           = file("${path.module}/findings-schema.sql")
+    access_team      = var.access_team
+    access_aud       = cloudflare_zero_trust_access_application.findings.aud
   })
 
   user_data_replace_on_change = true

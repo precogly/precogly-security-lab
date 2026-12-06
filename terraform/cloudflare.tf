@@ -1,5 +1,5 @@
-# How people reach Precogly: a browser, an emailed one-time PIN, and a
-# Cloudflare tunnel (docs/design.md, D17).
+# How people reach Precogly and the findings app: a browser, an emailed
+# one-time PIN, and a Cloudflare tunnel (docs/design.md, D17).
 #
 #   browser ──► Cloudflare edge ──► Access: is this email allowed?
 #                                     │ yes
@@ -17,6 +17,7 @@
 
 locals {
   precogly_fqdn = "${var.precogly_hostname}.${var.domain}"
+  findings_fqdn = "${var.findings_hostname}.${var.domain}"
 }
 
 data "cloudflare_zone" "lab" {
@@ -51,6 +52,12 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "lab" {
           no_tls_verify = true
         }
       },
+      # The findings app, on the same box as cloudflared, published on
+      # loopback only (findings-user-data.sh.tftpl).
+      {
+        hostname = local.findings_fqdn
+        service  = "http://localhost:8080"
+      },
       # The required catch-all: any other hostname routed here gets a 404.
       {
         service = "http_status:404"
@@ -66,6 +73,16 @@ resource "cloudflare_dns_record" "precogly" {
   content = "${cloudflare_zero_trust_tunnel_cloudflared.lab.id}.cfargotunnel.com"
   proxied = true
   # 1 is "automatic", the only value Cloudflare accepts for a proxied record.
+  ttl     = 1
+  comment = "precogly-seclab tunnel; managed by Terraform"
+}
+
+resource "cloudflare_dns_record" "findings" {
+  zone_id = data.cloudflare_zone.lab.zone_id
+  name    = local.findings_fqdn
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.lab.id}.cfargotunnel.com"
+  proxied = true
   ttl     = 1
   comment = "precogly-seclab tunnel; managed by Terraform"
 }
@@ -101,6 +118,24 @@ resource "cloudflare_zero_trust_access_application" "precogly" {
   # Arbitrary: a working day. Longer means fewer PIN emails; shorter means a
   # removed address keeps its session for less time.
   session_duration = "24h"
+
+  policies = [{
+    id         = cloudflare_zero_trust_access_policy.people.id
+    precedence = 1
+  }]
+}
+
+# The findings app, with the same people and session as Precogly's. Its AUD
+# tag goes to the findings box, where the app refuses any token issued for
+# another application.
+resource "cloudflare_zero_trust_access_application" "findings" {
+  account_id                = var.cloudflare_account_id
+  name                      = "Findings (security lab)"
+  type                      = "self_hosted"
+  domain                    = local.findings_fqdn
+  allowed_idps              = [cloudflare_zero_trust_access_identity_provider.pin.id]
+  auto_redirect_to_identity = true
+  session_duration          = "24h"
 
   policies = [{
     id         = cloudflare_zero_trust_access_policy.people.id

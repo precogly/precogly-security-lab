@@ -28,6 +28,18 @@ variable "precogly_hostname" {
   default     = "precogly"
 }
 
+variable "findings_hostname" {
+  description = "First label of the findings app's name, https://<findings_hostname>.<domain>. Public DNS, so it must not carry anything sensitive."
+  type        = string
+  default     = "findings"
+}
+
+variable "access_team" {
+  description = "The Zero Trust team name, the <team> in <team>.cloudflareaccess.com. The findings app checks that Access tokens were issued by it."
+  type        = string
+  default     = "benchshed"
+}
+
 variable "cloudflare_account_id" {
   description = "The Cloudflare account that owns the zone, the tunnel and the Access application (dashboard, account home, Account ID)."
   type        = string

@@ -3,6 +3,11 @@ output "precogly_url" {
   value       = "https://${local.precogly_fqdn}"
 }
 
+output "findings_url" {
+  description = "The findings app, through Cloudflare Access."
+  value       = "https://${local.findings_fqdn}"
+}
+
 output "precogly_instance_id" {
   description = "For `aws ssm start-session --target`: a shell on the instance with no SSH key and no inbound rule."
   value       = aws_instance.precogly.id
