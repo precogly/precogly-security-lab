@@ -7,7 +7,7 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
   return (
     <Badge className={cn("gap-1.5 font-medium", SEVERITY_BADGE[severity])}>
       <span
-        className={cn("inline-block h-1.5 w-1.5 rounded-full", SEVERITY_DOT[severity])}
+        className={cn("inline-block size-2 rounded-full", SEVERITY_DOT[severity])}
       />
       {capitalize(severity)}
     </Badge>
