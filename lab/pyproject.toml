@@ -12,6 +12,7 @@ authors = [
     { name = "Alvin Kuruvilla", email = "alvineasokuruvilla@gmail.com" },
 ]
 dependencies = [
+    "psycopg[binary]>=3.3.9",
     "typer>=0.27.3",
 ]
 

@@ -14,7 +14,7 @@ from typing import Annotated
 import typer
 from rich.console import Console
 
-from lab import remote
+from lab import remote, worker
 from lab.command import (
     CommandError,
     CommandRunner,
@@ -27,6 +27,7 @@ from lab.job import Job, JobError, load_jobs
 from lab.progress import Display
 from lab.remote import RemoteError
 from lab.run import (
+    REGION,
     ROOT,
     Status,
     Stopped,
@@ -70,6 +71,15 @@ def list_jobs() -> None:
     for job in load_jobs(_definitions("jobs")).values():
         inputs = ", ".join(sorted(job.inputs)) or "-"
         print(f"{job.name:<18} {job.report:<18} {inputs:<16} {job.image}")
+
+
+@app.command("worker")
+def serve_requests() -> None:
+    """Run what the findings app asks for: the scanner box's lab-worker service."""
+    runner = LiveRunner()
+    jobs = load_jobs(_definitions("jobs"))
+    with worker.connect(runner, REGION) as conn:
+        worker.serve(conn, runner, jobs)
 
 
 @app.command()

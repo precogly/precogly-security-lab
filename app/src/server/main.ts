@@ -4,7 +4,15 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { verifier, type Verify } from "./access.ts";
-import { connect, listScans, runCodeFindings, runFindings } from "./store.ts";
+import {
+  connect,
+  latestRunRequest,
+  listLabJobs,
+  listScans,
+  requestRun,
+  runCodeFindings,
+  runFindings,
+} from "./store.ts";
 import type pg from "pg";
 
 type Env = { Variables: { email: string } };
@@ -29,12 +37,45 @@ export function app(verify: Verify, db: pg.Pool, root = "dist/web"): Hono<Env> {
   app.get("/api/scans/:runId/:job/code-findings", async (c) =>
     c.json(await runCodeFindings(db, c.req.param("runId"), c.req.param("job"))),
   );
+  app.get("/api/jobs", async (c) => c.json(await listLabJobs(db)));
+  app.get("/api/run-requests/latest", async (c) => c.json(await latestRunRequest(db)));
+  app.post("/api/run-requests", async (c) => {
+    // A cross-site form can send only form encodings and text/plain, so
+    // requiring JSON means a page elsewhere cannot start a run with the
+    // visitor's Access cookie.
+    if (!c.req.header("Content-Type")?.startsWith("application/json")) {
+      return c.text("Send the jobs as application/json\n", 415);
+    }
+    const jobs = parseJobs(await c.req.json().catch(() => null));
+    if (jobs === null) {
+      return c.text('Send {"jobs": [...]}: 1 to 50 distinct job names\n', 400);
+    }
+    const result = await requestRun(db, jobs, c.get("email"));
+    if ("queued" in result) {
+      return c.text("A run is already queued; it starts when the current one ends\n", 409);
+    }
+    if ("unknown" in result) {
+      return c.text(`The scanner box has no job ${result.unknown.join(", ")}\n`, 400);
+    }
+    return c.json(result.request, 201);
+  });
   app.all("/api/*", (c) => c.text("Not found\n", 404));
 
   app.use("*", serveStatic({ root }));
   // A single-page app: any other path is the UI's.
   app.get("*", serveStatic({ path: `${root}/index.html` }));
   return app;
+}
+
+/** The body's job names, or null for anything but 1 to 50 distinct names. */
+export function parseJobs(body: unknown): string[] | null {
+  if (typeof body !== "object" || body === null || !("jobs" in body)) return null;
+  const { jobs } = body;
+  if (!Array.isArray(jobs) || jobs.length === 0 || jobs.length > 50) return null;
+  if (!jobs.every((j): j is string => typeof j === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(j))) {
+    return null;
+  }
+  return new Set(jobs).size === jobs.length ? jobs : null;
 }
 
 function required(name: string): string {

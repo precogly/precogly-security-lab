@@ -1,7 +1,16 @@
-// Reads the findings store as lab_reader, which can SELECT and nothing else.
+// Reads the findings store as lab_reader, which can SELECT, and insert a run
+// request, and nothing else.
 
 import pg from "pg";
-import type { CodeFinding, Finding, RunCodeFindings, RunFindings, Scan } from "../shared/types.ts";
+import type {
+  CodeFinding,
+  Finding,
+  LabJob,
+  RunCodeFindings,
+  RunFindings,
+  RunRequest,
+  Scan,
+} from "../shared/types.ts";
 
 export function connect(): pg.Pool {
   // PGHOST, PGUSER, PGPASSWORD and PGDATABASE come from the environment the
@@ -191,4 +200,59 @@ export async function runCodeFindings(
     findings: current.rows.map((r) => ({ ...r, firstSeen: r.firstSeen.toISOString() })),
     gone: gone.rows,
   };
+}
+
+export async function listLabJobs(db: pg.Pool): Promise<LabJob[]> {
+  const { rows } = await db.query<LabJob>("SELECT name, stores FROM lab_job ORDER BY name");
+  return rows;
+}
+
+const RUN_REQUEST = `
+  id::int AS id, jobs, requested_by AS "requestedBy", requested_at AS "requestedAt",
+  status, started_at AS "startedAt", finished_at AS "finishedAt", run_id AS "runId",
+  ok, error`;
+
+export async function latestRunRequest(db: pg.Pool): Promise<RunRequest | null> {
+  const { rows } = await db.query<RunRequest>(
+    `SELECT ${RUN_REQUEST} FROM run_request ORDER BY id DESC LIMIT 1`,
+  );
+  return rows[0] ?? null;
+}
+
+export type RequestResult =
+  | { request: RunRequest }
+  | { queued: true }
+  | { unknown: string[] };
+
+/**
+ * Queues a run of `jobs` for `email`, and wakes `lab worker` with a NOTIFY. The
+ * NOTIFY is sent when the transaction commits, so the worker never wakes to a
+ * row it cannot see yet.
+ */
+export async function requestRun(db: pg.Pool, jobs: string[], email: string): Promise<RequestResult> {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    const known = await client.query<{ name: string }>("SELECT name FROM lab_job");
+    const names = new Set(known.rows.map((r) => r.name));
+    const unknown = jobs.filter((j) => !names.has(j));
+    if (unknown.length > 0) {
+      await client.query("ROLLBACK");
+      return { unknown };
+    }
+    const { rows } = await client.query<RunRequest>(
+      `INSERT INTO run_request (jobs, requested_by) VALUES ($1, $2) RETURNING ${RUN_REQUEST}`,
+      [jobs, email],
+    );
+    await client.query("SELECT pg_notify('run_request', $1)", [String(rows[0]!.id)]);
+    await client.query("COMMIT");
+    return { request: rows[0]! };
+  } catch (err) {
+    await client.query("ROLLBACK");
+    // run_request_one_queued: a request is already waiting.
+    if (err instanceof pg.DatabaseError && err.code === "23505") return { queued: true };
+    throw err;
+  } finally {
+    client.release();
+  }
 }

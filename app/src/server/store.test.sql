@@ -43,3 +43,9 @@ INSERT INTO code_finding (run_id, job, key, rule, path, start_line, end_line,
   ('20261205T020000Z-1111111', 'semgrep', 'k-moved', 'open-redirect', 'backend/views.py', 30, 31, 'high', 'redirect', '{CWE-601}'),
   ('20261205T020000Z-1111111', 'semgrep', 'k-file', 'DS-0026', 'frontend/Dockerfile', NULL, NULL, 'low', 'no HEALTHCHECK', '{}'),
   ('20261205T020000Z-1111111', 'semgrep', 'k-gone', 'non-literal-regexp', 'frontend/a.ts', 5, 5, 'medium', 'regexp', '{}');
+
+-- The jobs lab worker would publish, and an empty queue.
+DELETE FROM run_request;
+DELETE FROM lab_job;
+INSERT INTO lab_job VALUES ('semgrep', 'code'), ('trivy-backend', 'package'),
+  ('zap-baseline', NULL);

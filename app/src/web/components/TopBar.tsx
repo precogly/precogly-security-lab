@@ -8,11 +8,13 @@ export function TopBar({
   job,
   onJob,
   email,
+  actions,
 }: {
   jobs: string[];
   job: string | null;
   onJob: (job: string) => void;
   email: string | null;
+  actions?: React.ReactNode;
 }) {
   return (
     <header className="sticky top-0 z-10 border-b bg-sidebar text-sidebar-foreground">
@@ -39,6 +41,7 @@ export function TopBar({
             </button>
           ))}
         </nav>
+        {actions}
         {email && <span className="truncate text-xs text-sidebar-foreground/60">{email}</span>}
       </div>
     </header>

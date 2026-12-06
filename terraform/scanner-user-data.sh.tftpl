@@ -70,4 +70,30 @@ else
 fi
 unset SAVED_KEYS
 
+# lab worker: starts the runs the core team asks for in the findings app
+# (lab/src/lab/worker.py). It runs as ubuntu, as a hand-started run does, and
+# starts lab-run with sudo. Until lab is installed it fails at start:
+# Restart=always retries it, and StartLimitIntervalSec=0 keeps systemd from
+# giving up after five tries. A lost store connection ends the worker, so
+# systemd starts it again after RestartSec (30 seconds, arbitrary).
+cat > /etc/systemd/system/lab-worker.service <<'UNIT'
+[Unit]
+Description=lab worker: runs the findings app's run requests
+After=network-online.target docker.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu
+ExecStart=/usr/local/bin/lab worker
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now lab-worker.service
+
 echo "scanner box is up; ssh scanner"

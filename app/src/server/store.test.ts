@@ -11,7 +11,15 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import pg from "pg";
-import { connect, listScans, runCodeFindings, runFindings } from "./store.ts";
+import {
+  connect,
+  latestRunRequest,
+  listLabJobs,
+  listScans,
+  requestRun,
+  runCodeFindings,
+  runFindings,
+} from "./store.ts";
 
 const skip = process.env.PGHOST ? false : "PGHOST is not set";
 const db = skip ? null : connect();
@@ -116,4 +124,37 @@ test("a code run's scan counts its code findings", { skip }, async () => {
   assert.equal(scan.findingCount, 3);
   assert.equal(scan.kind, "code");
   assert.equal(scan.bySeverity.high, 1);
+});
+
+test("the jobs on offer are lab worker's", { skip }, async () => {
+  assert.deepEqual(await listLabJobs(db!), [
+    { name: "semgrep", stores: "code" },
+    { name: "trivy-backend", stores: "package" },
+    { name: "zap-baseline", stores: null },
+  ]);
+});
+
+// One test, because each step depends on the queue the step before left.
+test("a request is queued once, wakes the worker, and names known jobs only", { skip }, async () => {
+  assert.equal(await latestRunRequest(db!), null);
+
+  const listener = new pg.Client();
+  await listener.connect();
+  await listener.query("LISTEN run_request");
+  const woken = new Promise<string | undefined>((resolve) =>
+    listener.once("notification", (n) => resolve(n.payload)),
+  );
+  try {
+    const first = await requestRun(db!, ["semgrep"], "guest@example.com");
+    assert.ok("request" in first);
+    assert.equal(first.request.status, "queued");
+    assert.equal(first.request.requestedBy, "guest@example.com");
+    assert.equal(await woken, String(first.request.id));
+
+    assert.deepEqual(await requestRun(db!, ["trivy-backend"], "other@example.com"), { queued: true });
+    assert.deepEqual(await requestRun(db!, ["semgrep", "nmap"], "guest@example.com"), { unknown: ["nmap"] });
+    assert.equal((await latestRunRequest(db!))?.id, first.request.id);
+  } finally {
+    await listener.end();
+  }
 });

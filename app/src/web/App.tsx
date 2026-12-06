@@ -4,9 +4,11 @@
 // button returns to the previous one.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Scan } from "../shared/types.ts";
+import type { RunRequest, Scan } from "../shared/types.ts";
 import { CodeRun } from "@/components/CodeRun";
 import { PackageRun } from "@/components/PackageRun";
+import { RequestStatus } from "@/components/RequestStatus";
+import { RunDialog } from "@/components/RunDialog";
 import { RunHeader } from "@/components/RunHeader";
 import { TopBar } from "@/components/TopBar";
 import { getJson } from "@/lib/api";
@@ -15,6 +17,11 @@ interface View {
   job: string | null;
   run: string | null;
 }
+
+// How often the app asks after a queued or running request. Arbitrary: the
+// worker records an outcome at most ten seconds after the run ends.
+const POLL_MS = 5000;
+const DISMISSED = "dismissed-run-request";
 
 function readUrl(): View {
   const params = new URLSearchParams(window.location.search);
@@ -27,14 +34,38 @@ export function App() {
   const [view, setView] = useState<View>(readUrl);
   const [error, setError] = useState<string | null>(null);
   const onError = useCallback((e: string) => setError(e), []);
+  const [request, setRequest] = useState<RunRequest | null>(null);
+  const [dismissed, setDismissed] = useState(() => Number(localStorage.getItem(DISMISSED)));
+  const active = request?.status === "queued" || request?.status === "running";
+
+  const loadScans = useCallback(
+    () => getJson<Scan[]>("/api/scans").then(setScans, (e) => setError(String(e))),
+    [],
+  );
+
+  // The latest request, then again every POLL_MS while it is queued or running.
+  // Its end brings a new run, so the scans are fetched again then.
+  useEffect(() => {
+    if (request !== null && !active) return;
+    const check = () =>
+      getJson<RunRequest | null>("/api/run-requests/latest").then((latest) => {
+        setRequest(latest);
+        if (request !== null && latest && latest.status !== request.status && latest.status === "finished") {
+          void loadScans();
+        }
+      }, onError);
+    const timer = request === null ? undefined : setInterval(check, POLL_MS);
+    if (request === null) void check();
+    return () => clearInterval(timer);
+  }, [request, active, loadScans, onError]);
 
   useEffect(() => {
     getJson<{ email: string }>("/api/me").then((r) => setMe(r.email), (e) => setError(String(e)));
-    getJson<Scan[]>("/api/scans").then(setScans, (e) => setError(String(e)));
+    void loadScans();
     const onPop = () => setView(readUrl());
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  }, [loadScans]);
 
   // Package jobs, then code jobs, each by name.
   const jobs = useMemo(() => {
@@ -64,7 +95,26 @@ export function App() {
 
   return (
     <div className="min-h-screen">
-      <TopBar jobs={jobs} job={job} onJob={(j) => go({ job: j, run: null })} email={me} />
+      <TopBar
+        jobs={jobs}
+        job={job}
+        onJob={(j) => go({ job: j, run: null })}
+        email={me}
+        actions={<RunDialog disabled={active} onQueued={setRequest} />}
+      />
+      {request && request.id !== dismissed && (
+        <RequestStatus
+          request={request}
+          onOpenRun={(runId) => {
+            const scan = scans?.find((s) => s.runId === runId);
+            if (scan) go({ job: scan.job, run: runId });
+          }}
+          onDismiss={() => {
+            localStorage.setItem(DISMISSED, String(request.id));
+            setDismissed(request.id);
+          }}
+        />
+      )}
       {error && <div className="border-b bg-destructive/10 px-8 py-2 font-mono text-xs text-destructive">{error}</div>}
       <main className="mx-auto max-w-7xl px-8 py-6">
         {scans?.length === 0 && <p className="text-sm text-muted-foreground">No runs in the store yet.</p>}

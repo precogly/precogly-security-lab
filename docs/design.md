@@ -835,6 +835,66 @@ What it costs:
   and with `authselectmode mix` chrony held back Amazon Time Sync while they were
   configured, so user data deletes that file.
 
+### Starting a run
+
+A Run button in the top bar opens a list of the jobs, all checked; Start queues a
+run of the checked ones against the instance's commit, as `lab run` does. The
+scanner box pulls the request, as CI runners (GitHub Actions self-hosted runners,
+GitLab Runner, Buildkite agents) and Postgres job queues (graphile-worker, pg-boss,
+River) do.
+
+```text
+ browser ──POST /api/run-requests──▶ app ──INSERT + NOTIFY──▶ run_request
+                                                                   │
+ scanner box: lab worker ◀──LISTEN, then claim (SKIP LOCKED)───────┘
+      │ runs the jobs, then sets status, run_id, error
+      ▼
+ scan, finding, code_finding  (as any lab run)
+```
+
+1. **Pull, so the findings box gains no authority over the scanner.** Rejected: SSM
+   Run Command from the findings box, which gives the internet-facing box AWS
+   authority over the scanner box.
+2. **`lab worker`** is a systemd service on the scanner box. It holds one psycopg
+   connection as `lab_writer`, `LISTEN`s, and claims the oldest queued request with
+   `SELECT ... FOR UPDATE SKIP LOCKED`. It also wakes every minute without a
+   notification, so a `NOTIFY` sent while it was reconnecting is not lost. It starts
+   the run as the `lab-run` unit, exactly as `lab run --remote` does
+   ([Remote runs](#remote-runs)), so the unit's name keeps a requested run and a
+   hand-started one from overlapping, and `--attach` and `--stop` work on both. While
+   `lab-run` is busy, a request stays queued. The request records the run's nonce,
+   so a worker that restarts mid-run waits for that unit and reads its events file
+   rather than losing the result. Rejected: polling with the psql container, which
+   starts a container for every poll and every status update.
+3. **The jobs on offer come from the worker.** At start it replaces the rows of
+   `lab_job` (name, and whether it stores code or package findings) with its own
+   `lab jobs`, so the list shows what the installed `lab` can run, including jobs
+   that never ran. A request names jobs; the worker refuses one naming a job it does
+   not have.
+4. **One request queued at a time,** enforced by a unique index over queued rows: a
+   second Start while one waits is refused with a message. A run takes the
+   instance's commit when it starts, so a second request queued behind the first
+   would mostly repeat it.
+5. **Who asked is recorded.** `requested_by` is the Access email; the app sets it
+   from the token, never from the request body. The POST requires
+   `application/json`, which a cross-site form cannot send without a CORS preflight.
+6. **Roles.** `lab_reader` gains INSERT on `run_request`'s `jobs` and `requested_by`
+   only, and SELECT on it and on `lab_job`. `lab_writer` gains SELECT and UPDATE on
+   `run_request`, and INSERT and DELETE on `lab_job`; it still cannot read or change
+   stored findings. A separate role for each would not narrow anything, because one
+   process holds both credentials on each box.
+7. **The app shows the latest request** under the top bar (queued, running with its
+   jobs, finished with a link to the run, or failed with the error) and polls it
+   every five seconds while it is queued or running.
+
+What it costs:
+
+- The schema change replaces the findings box, which keeps its data volume. The new
+  service replaces the scanner box, which loses its run directories (raw reports,
+  already in the store) and its image cache.
+- `lab` gains psycopg, its second dependency, and a second way to reach the store
+  beside the psql uploads.
+
 ## The AI layer
 
 Two additions and one stage, all additive. The order reflects value.
@@ -949,14 +1009,6 @@ in `docs/design.md` at `3920790`, the last commit of the numbered-decision versi
 
 ## Open questions
 
-- **How does the findings app start a run on the scanner box?** The leaning is pull,
-  as CI runners (GitHub Actions self-hosted runners, GitLab Runner, Buildkite agents)
-  and Postgres job queues (graphile-worker, pg-boss, River, Solid Queue) do: the app
-  inserts a request as a new insert-only role, a service on the scanner box claims it
-  with `SELECT ... FOR UPDATE SKIP LOCKED`, woken by `LISTEN/NOTIFY`, checks the job
-  names against its own `lab jobs`, and starts `lab-run`. The findings box gains no
-  authority over the scanner. Rejected: SSM Run Command from the findings box, which
-  gives the internet-facing box AWS authority over the scanner.
 - **What is an instance's config?** The R3 fields are a first guess. Per-instance
   state needs a key scheme, and creating instances needs to be something 2–3 people
   can do. Read before building: GOAD's Instances and Provisioning docs, and Preevy,

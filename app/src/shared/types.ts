@@ -118,3 +118,25 @@ export function originOf(f: Finding): Origin {
   if (f.origin !== null) return f.origin;
   return /^pkg:(deb|apk|rpm)\//.test(f.purl) ? "base" : "dependency";
 }
+
+/** A job the scanner box's `lab` can run, as `lab worker` published it. */
+export interface LabJob {
+  name: string;
+  /** Null for a job whose report is not stored. */
+  stores: "package" | "code" | null;
+}
+
+/** A run asked for in the app, and how far the scanner box has got with it. */
+export interface RunRequest {
+  id: number;
+  jobs: string[];
+  requestedBy: string;
+  requestedAt: string;
+  status: "queued" | "running" | "finished" | "failed";
+  startedAt: string | null;
+  finishedAt: string | null;
+  runId: string | null;
+  /** Whether every job succeeded; null until finished, and for a failed request. */
+  ok: boolean | null;
+  error: string | null;
+}
