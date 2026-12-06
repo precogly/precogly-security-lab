@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,19 +20,8 @@ class CommandRunner(Protocol):
     def stream(self, command: Command) -> Generator[str]: ...
 
 
-def _argv(command: Command) -> tuple[str, ...]:
-    """The argv to execute: `argv[0]` from `search` when it is not on PATH."""
-    argv = command.argv
-    if command.search and shutil.which(argv[0]) is None:
-        found = next((p for p in command.search if p.is_file()), None)
-        if found:
-            argv = (str(found), *argv[1:])
-    return argv
-
-
 def _not_installed(command: Command) -> CommandError:
-    hint = f"; {command.install_hint}" if command.install_hint else ""
-    return CommandError(command, f"{command.argv[0]}: not installed{hint}")
+    return CommandError(command, f"{command.argv[0]}: not installed")
 
 
 class LiveRunner:
@@ -48,7 +36,7 @@ class LiveRunner:
         with tempfile.TemporaryFile("w+") as stderr:
             try:
                 process = subprocess.Popen(
-                    _argv(command),
+                    command.argv,
                     env={**os.environ, **command.env},
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
@@ -72,7 +60,7 @@ class LiveRunner:
 
     def run(self, command: Command) -> Result:
         env = {**os.environ, **command.env}
-        argv = _argv(command)
+        argv = command.argv
         try:
             if command.output is not None:
                 command.output.parent.mkdir(parents=True, exist_ok=True)

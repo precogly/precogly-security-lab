@@ -143,26 +143,6 @@ def test_the_target_must_resolve_to_a_private_address() -> None:
         dns.private_address(runner, HOST)
 
 
-def test_a_program_off_path_is_found_where_it_was_searched_for(tmp_path: Path) -> None:
-    # A CLI shipped inside a macOS app bundle is on the shell only through an
-    # alias, which a subprocess never sees.
-    program = tmp_path / "Tool"
-    program.write_text('#!/bin/sh\necho found "$@"\n')
-    program.chmod(0o755)
-    command = Command(("no-such-program-xyz", "status"), Effect.READ, search=(program,))
-    assert LiveRunner().run(command).stdout == "found status\n"
-
-
-def test_a_missing_program_says_how_to_install_it() -> None:
-    command = Command(
-        ("no-such-program-xyz",),
-        Effect.READ,
-        install_hint="install it: https://example.com/download",
-    )
-    with pytest.raises(CommandError, match="not installed; install it: https"):
-        LiveRunner().run(command)
-
-
 def test_stream_yields_lines_as_they_come_and_stops_when_closed() -> None:
     # Prints one line, then would sleep for a minute: a follower that has
     # what it needs closes the stream, which must kill the command at once.
