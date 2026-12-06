@@ -2,6 +2,8 @@
 # Trivy's JSON, not SARIF or CycloneDX: SARIF cannot say which package in an image a
 # finding is in, and CycloneDX drops the severity Trivy chose (lab/trivy.py).
 name        = "trivy-frontend"
+title       = "Frontend image"
+section     = "image"
 image       = "aquasec/trivy:0.76.0"
 inputs      = ["precogly-images"]
 scans_image = "precogly-frontend"

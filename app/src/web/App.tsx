@@ -4,13 +4,13 @@
 // button returns to the previous one.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { RunRequest, Scan } from "../shared/types.ts";
+import { SECTIONS, type LabJob, type RunRequest, type Scan } from "../shared/types.ts";
 import { CodeRun } from "@/components/CodeRun";
 import { PackageRun } from "@/components/PackageRun";
 import { RequestStatus } from "@/components/RequestStatus";
 import { RunDialog } from "@/components/RunDialog";
 import { RunHeader } from "@/components/RunHeader";
-import { TopBar } from "@/components/TopBar";
+import { TopBar, type JobTab } from "@/components/TopBar";
 import { getJson } from "@/lib/api";
 
 interface View {
@@ -31,6 +31,7 @@ function readUrl(): View {
 export function App() {
   const [me, setMe] = useState<string | null>(null);
   const [scans, setScans] = useState<Scan[] | null>(null);
+  const [labJobs, setLabJobs] = useState<LabJob[]>([]);
   const [view, setView] = useState<View>(readUrl);
   const [error, setError] = useState<string | null>(null);
   const onError = useCallback((e: string) => setError(e), []);
@@ -62,18 +63,32 @@ export function App() {
   useEffect(() => {
     getJson<{ email: string }>("/api/me").then((r) => setMe(r.email), (e) => setError(String(e)));
     void loadScans();
+    getJson<LabJob[]>("/api/jobs").then(setLabJobs, (e) => setError(String(e)));
     const onPop = () => setView(readUrl());
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [loadScans]);
 
-  // Package jobs, then code jobs, each by name.
-  const jobs = useMemo(() => {
-    const kinds = new Map((scans ?? []).map((s) => [s.job, s.kind]));
-    return [...kinds.keys()].sort(
-      (a, b) => Number(kinds.get(a) === "code") - Number(kinds.get(b) === "code") || a.localeCompare(b),
-    );
-  }, [scans]);
+  // A tab for each job with a run, labelled as its definition says. A job the
+  // worker has not published (its lab predates titles, or it was removed) keeps
+  // its name, and goes under Images or Code by what it stores.
+  const tabs = useMemo((): JobTab[] => {
+    const defined = new Map(labJobs.map((j) => [j.name, j]));
+    const latest = new Map<string, Scan>();
+    // Newest first, so the first scan of a job is its latest.
+    for (const s of scans ?? []) if (!latest.has(s.job)) latest.set(s.job, s);
+    const order = SECTIONS.map(([id]) => id);
+    return [...latest.values()]
+      .map((s) => ({
+        name: s.job,
+        title: defined.get(s.job)?.title ?? s.job,
+        section: defined.get(s.job)?.section ?? (s.kind === "code" ? "code" : "image"),
+        urgent: s.bySeverity.critical + s.bySeverity.high,
+      }))
+      .sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section) || a.title.localeCompare(b.title));
+  }, [scans, labJobs]);
+  const jobs = tabs.map((t) => t.name);
+  const title = (name: string) => labJobs.find((j) => j.name === name)?.title ?? name;
 
   // A job or run the URL names but the store lacks falls back to the first job
   // and its latest run. The API lists scans newest first.
@@ -90,21 +105,22 @@ export function App() {
   };
 
   useEffect(() => {
-    document.title = job ? `${job} · Precogly lab` : "Precogly lab";
-  }, [job]);
+    document.title = job ? `${title(job)} · Precogly lab` : "Precogly lab";
+  });
 
   return (
     <div className="min-h-screen">
       <TopBar
-        jobs={jobs}
+        tabs={tabs}
         job={job}
         onJob={(j) => go({ job: j, run: null })}
         email={me}
-        actions={<RunDialog disabled={active} onQueued={setRequest} />}
+        actions={<RunDialog disabled={active} scans={scans ?? []} onQueued={setRequest} />}
       />
       {request && request.id !== dismissed && (
         <RequestStatus
           request={request}
+          title={title}
           onOpenRun={(runId) => {
             const scan = scans?.find((s) => s.runId === runId);
             if (scan) go({ job: scan.job, run: runId });
@@ -120,7 +136,7 @@ export function App() {
         {scans?.length === 0 && <p className="text-sm text-muted-foreground">No runs in the store yet.</p>}
         {current && (
           <>
-            <RunHeader runs={runs} current={current} onRun={(s) => go({ job: s.job, run: s.runId })} />
+            <RunHeader title={title(current.job)} runs={runs} current={current} onRun={(s) => go({ job: s.job, run: s.runId })} />
             {current.kind === "code" ? (
               <CodeRun key={current.job} scan={current} onError={onError} />
             ) : (

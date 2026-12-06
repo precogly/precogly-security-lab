@@ -111,6 +111,10 @@ CREATE TABLE IF NOT EXISTS lab_job (
     name   text PRIMARY KEY,
     stores text CHECK (stores IN ('package', 'code'))
 );
+-- How the app labels each job and groups its tab, from the job's definition.
+ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS title text;
+ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS section text
+    CHECK (section IN ('image', 'code', 'app'));
 
 -- The scanner box logs in as lab_writer. It runs untrusted code, so the role
 -- can add rows and do nothing else: no SELECT, UPDATE or DELETE, so a

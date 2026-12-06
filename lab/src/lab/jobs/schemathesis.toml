@@ -2,6 +2,8 @@
 # sensitive requests as the other seeded tenant. The hooks always write SARIF,
 # including low-severity findings for object reads that could not be probed.
 name      = "schemathesis"
+title     = "API (Schemathesis)"
+section   = "app"
 image     = "ghcr.io/schemathesis/schemathesis:4.32.0"
 inputs    = ["precogly-stack"]
 assets    = "harness/schemathesis"

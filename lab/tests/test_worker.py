@@ -220,5 +220,10 @@ def test_publishing_replaces_the_job_list(conn: psycopg.Connection[Any]) -> None
     assert DSN is not None
     reader = DSN.replace("lab_writer:writer", "lab_reader:reader")
     with psycopg.connect(reader) as app:
-        rows = app.execute("SELECT name, stores FROM lab_job ORDER BY name").fetchall()
-    assert rows == [("semgrep", "code"), ("zap-baseline", None)]
+        rows = app.execute(
+            "SELECT name, stores, title, section FROM lab_job ORDER BY name"
+        ).fetchall()
+    assert rows == [
+        ("semgrep", "code", "semgrep", "app"),
+        ("zap-baseline", None, "zap-baseline", "app"),
+    ]

@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from lab.job import Input, JobError, load_job, load_jobs
+from lab.job import Input, JobError, Section, load_job, load_jobs
 
 ZAP = """
 name      = "zap-baseline"
+title     = "ZAP baseline"
+section   = "app"
 image     = "ghcr.io/zaproxy/zaproxy:2.17.0"
 command   = ["zap-baseline.py", "-t", "{target_url}", "-x", "/out/report.xml"]
 report    = "report.xml"
@@ -33,6 +35,8 @@ def test_loads_a_registry_job(tmp_path: Path) -> None:
 def test_loads_a_job_running_in_a_built_image(tmp_path: Path) -> None:
     body = """
 name      = "harness"
+title     = "Harness"
+section   = "app"
 image     = "@precogly-backend"
 inputs    = ["precogly-images"]
 command   = ["python", "/job/run.py"]
@@ -165,6 +169,8 @@ def test_out_mount(tmp_path: Path, mount: str, ok: bool) -> None:
 def test_scans_image_names_a_built_image_and_needs_its_input(tmp_path: Path) -> None:
     trivy = """
 name        = "trivy-backend"
+title       = "Backend image"
+section     = "image"
 image       = "aquasec/trivy:0.76.0"
 inputs      = ["precogly-images"]
 scans_image = "precogly-backend"
@@ -196,3 +202,12 @@ def test_a_parser_name_is_an_unknown_key(tmp_path: Path) -> None:
     # The format is detected from the report, so naming a parser is a mistake.
     with pytest.raises(JobError, match="unknown keys"):
         load_job(write(tmp_path, ZAP + 'scan_type = "ZAP Scan"\n'))
+
+
+def test_a_job_has_a_title_and_a_known_section(tmp_path: Path) -> None:
+    assert load_job(write(tmp_path, ZAP)).section is Section.APP
+    without = ZAP.replace('title     = "ZAP baseline"\n', "")
+    with pytest.raises(JobError, match="title"):
+        load_job(write(tmp_path, without))
+    with pytest.raises(JobError, match="section"):
+        load_job(write(tmp_path, ZAP.replace('"app"', '"network"')))
