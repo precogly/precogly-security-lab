@@ -1,0 +1,146 @@
+// One package job's run (Trivy on an image): counts, origin tabs, filters and
+// the findings table, with each finding's detail in a drawer.
+
+import { useEffect, useMemo, useState } from "react";
+import { Download, Search } from "lucide-react";
+import { originOf, type Finding, type Origin, type RunFindings, type Scan, type Severity } from "../../shared/types.ts";
+import { DetailDrawer } from "@/components/DetailDrawer";
+import { FindingsTable } from "@/components/FindingsTable";
+import { Comparison } from "@/components/RunHeader";
+import { SummaryTiles } from "@/components/SummaryTiles";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { download, getJson } from "@/lib/api";
+import {
+  NO_FILTERS,
+  applyFilters,
+  countBySeverity,
+  filterExceptSeverity,
+  hasFix,
+  sortFindings,
+  toCsv,
+  type Filters,
+  type Scope,
+  type Sort,
+} from "@/lib/findings";
+
+export function PackageRun({ scan, onError }: { scan: Scan; onError: (e: string) => void }) {
+  const [run, setRun] = useState<RunFindings | null>(null);
+  const [selected, setSelected] = useState<Finding | null>(null);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [sort, setSort] = useState<Sort>({ key: "severity", descending: false });
+  const [showGone, setShowGone] = useState(false);
+
+  useEffect(() => {
+    setRun(null);
+    setShowGone(false);
+    setFilters((f) => ({ ...f, onlyNew: false }));
+    const path = `/api/scans/${encodeURIComponent(scan.runId)}/${encodeURIComponent(scan.job)}/findings`;
+    // A slow response for a run no longer selected must not replace the
+    // current run's findings.
+    let stale = false;
+    getJson<RunFindings>(path).then(
+      (r) => stale || setRun(r),
+      (e) => stale || onError(String(e)),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [scan, onError]);
+
+  const all = useMemo(() => run?.findings ?? [], [run]);
+  const scopeCounts = useMemo(() => {
+    const count = (origin: Origin) => all.filter((f) => originOf(f) === origin).length;
+    return { all: all.length, base: count("base"), dockerfile: count("dockerfile"), dependency: count("dependency") };
+  }, [all]);
+  // The tiles count what the other filters leave, so a tile says how many rows
+  // clicking it would show.
+  const beforeSeverity = useMemo(() => filterExceptSeverity(all, filters), [all, filters]);
+  const bySeverity = useMemo(() => countBySeverity(beforeSeverity), [beforeSeverity]);
+  const shown = useMemo(() => sortFindings(applyFilters(all, filters), sort), [all, filters, sort]);
+  const inScope = useMemo(
+    () => filterExceptSeverity(all, { ...NO_FILTERS, scope: filters.scope }),
+    [all, filters.scope],
+  );
+  const newCount = run?.previousRunId ? inScope.filter((f) => f.isNew).length : null;
+
+  const toggleSeverity = (s: Severity) =>
+    setFilters((f) => {
+      const next = new Set(f.severities);
+      if (!next.delete(s)) next.add(s);
+      return { ...f, severities: next };
+    });
+
+  return (
+    <>
+      <Comparison previousRunId={run ? run.previousRunId : undefined} />
+      <SummaryTiles
+        bySeverity={bySeverity}
+        severities={filters.severities}
+        onSeverity={toggleSeverity}
+        fix={{
+          count: inScope.filter(hasFix).length,
+          only: filters.fix === "available",
+          onToggle: () => setFilters((f) => ({ ...f, fix: f.fix === "available" ? "all" : "available" })),
+        }}
+        newCount={newCount}
+        newOnly={filters.onlyNew}
+        onNew={() => setFilters((f) => ({ ...f, onlyNew: !f.onlyNew }))}
+        goneCount={run?.previousRunId ? run.gone.length : null}
+        showGone={showGone}
+        onGone={() => setShowGone((g) => !g)}
+      />
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <Tabs value={filters.scope} onValueChange={(v) => setFilters((f) => ({ ...f, scope: v as Scope }))}>
+          <TabsList>
+            <TabsTrigger value="all">All · {scopeCounts.all}</TabsTrigger>
+            <TabsTrigger value="base">Base image · {scopeCounts.base}</TabsTrigger>
+            <TabsTrigger value="dockerfile">Dockerfile · {scopeCounts.dockerfile}</TabsTrigger>
+            <TabsTrigger value="dependency">Dependencies · {scopeCounts.dependency}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="relative ml-auto w-72">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={filters.search}
+            onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+            placeholder="Package, CVE or title"
+            className="pl-8"
+          />
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={shown.length === 0}
+          onClick={() => download(`${scan.runId}-${scan.job}.csv`, toCsv(shown))}
+        >
+          <Download /> CSV
+        </Button>
+      </div>
+
+      <div className="mt-4 rounded-lg border bg-card">
+        {!run ? (
+          <p className="p-6 text-sm text-muted-foreground">Loading…</p>
+        ) : showGone ? (
+          <FindingsTable findings={run.gone} onSelect={setSelected} empty="Nothing from the previous run is gone." />
+        ) : (
+          <FindingsTable
+            findings={shown}
+            onSelect={setSelected}
+            empty={all.length === 0 ? "This run found nothing." : "No findings match these filters."}
+            sort={sort}
+            onSort={setSort}
+          />
+        )}
+      </div>
+      {run && !showGone && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {shown.length} of {all.length} findings
+        </p>
+      )}
+      <DetailDrawer finding={selected} onClose={() => setSelected(null)} />
+    </>
+  );
+}

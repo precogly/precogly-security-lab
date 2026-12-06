@@ -764,13 +764,24 @@ is in `app/`.
    a replaced box redeploys it. The operator runs it through SSM Run Command.
    Rejected: an image in GHCR or ECR, which needs a CI workflow or a push from the
    laptop for a rollback the lab does not need yet.
-6. **What it shows.** A run in the sidebar, then for that run: counts per severity
-   (each a filter), fix available, new and gone since the previous run; Base image,
-   Dockerfile and Dependencies tabs, by `origin`; search over package, CVE and title; sortable columns; CSV
-   export of the filtered rows; and a detail panel with the advisory text, CVSS and
-   its vector, CWE and references. A run is under a thousand rows, so the API sends
-   them all and the browser filters. References render as links only for http and
-   https, since they come from scanner reports.
+6. **What it shows.** The jobs are tabs across the top. A job opens on its latest
+   run; a run picker lists its earlier runs, newest first, with their counts. The
+   job and run are in the URL (`?job=semgrep&run=<run id>`), so a link opens the
+   same view. Tools that keep history put it behind the thing scanned: SonarQube
+   Cloud lists a project's analyses on a separate Activity page, and GitHub code
+   scanning opens on the default branch and has no view per scan (their docs,
+   2026-12-06). Rejected: a sidebar listing every run, which shows each job once
+   per run and grows without end.
+
+   For a run: counts per severity (each a filter), new and gone since the previous
+   run, search, sortable columns, CSV export of the filtered rows, and a detail
+   panel. A package job adds the fix-available count, the Base image, Dockerfile
+   and Dependencies tabs by `origin`, and in the panel the advisory text, CVSS and
+   its vector. A code job's table shows the rule, the file and line, and the
+   message; its panel adds the matched code and the OWASP categories. A run is
+   under a thousand rows, so the API sends them all and the browser filters.
+   References render as links only for http and https, since they come from
+   scanner reports.
 7. **What it leaves out,** from a survey of Dependency-Track, DefectDojo, SecObserve,
    Snyk, Harbor, OSV-Scanner and Dependabot (2026-12-06): exploit signals (EPSS, the
    KEV list), which need new data; triage states with a required comment, which need

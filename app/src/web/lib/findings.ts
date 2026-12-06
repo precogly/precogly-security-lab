@@ -58,7 +58,7 @@ export function applyFilters(findings: RunFinding[], filters: Filters): RunFindi
   return filters.severities.size === 0 ? rest : rest.filter((f) => filters.severities.has(f.severity));
 }
 
-export function countBySeverity(findings: RunFinding[]): Record<Severity, number> {
+export function countBySeverity(findings: { severity: Severity }[]): Record<Severity, number> {
   const counts = Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as Record<Severity, number>;
   for (const f of findings) counts[f.severity] += 1;
   return counts;

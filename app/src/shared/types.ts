@@ -14,6 +14,11 @@ export interface Scan {
   finished: string;
   findingCount: number;
   bySeverity: Record<Severity, number>;
+  /**
+   * Which table the job stores into: `finding` for packages, `code_finding` for
+   * rules matched in the repository.
+   */
+  kind: "package" | "code";
 }
 
 /** trivy-db's statuses; null for rows stored before the store kept them. */
