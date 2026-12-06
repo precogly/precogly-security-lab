@@ -32,11 +32,10 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/lab"]
 
-# The one pin for uv. uv enforces it in this project; terraform/scanner.tf reads
-# it to install the same uv on the scanner box. Keep the exact `==X.Y.Z` form,
-# which that reader expects.
+# The oldest uv this project works with. The scanner box installs its own exact
+# uv, set in terraform/scanner.tf, which must stay at or above this floor.
 [tool.uv]
-required-version = "==0.12.19"
+required-version = ">=0.12.19"
 
 [tool.ruff]
 line-length = 88
