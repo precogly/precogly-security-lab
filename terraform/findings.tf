@@ -66,7 +66,10 @@ resource "aws_instance" "findings" {
     encrypted   = true
   }
 
-  user_data = templatefile("${path.module}/findings-user-data.sh.tftpl", {
+  # Gzipped, because the script with the schema inside it is over EC2's 16 KB
+  # limit on user data (17.3 KB on 2026-12-06). cloud-init detects the gzip and
+  # unpacks it before running the script.
+  user_data_base64 = base64gzip(templatefile("${path.module}/findings-user-data.sh.tftpl", {
     region           = var.region
     token_secret_arn = aws_secretsmanager_secret.tunnel_token.arn
     db_secret_arn    = aws_secretsmanager_secret.findings_db.arn
@@ -74,7 +77,7 @@ resource "aws_instance" "findings" {
     schema           = file("${path.module}/findings-schema.sql")
     access_team      = var.access_team
     access_aud       = cloudflare_zero_trust_access_application.findings.aud
-  })
+  }))
 
   user_data_replace_on_change = true
 
