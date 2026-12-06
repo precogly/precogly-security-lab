@@ -6,10 +6,10 @@ import io
 import json
 
 import pytest
+from fake import FakeRunner
 from rich.console import Console
 
 from lab import remote
-from lab.command.fake import FakeRunner
 from lab.events import VERSION
 from lab.progress import Display
 from lab.remote import RemoteError

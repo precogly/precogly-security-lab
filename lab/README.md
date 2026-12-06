@@ -57,13 +57,12 @@ src/lab/
   container.py   the `docker run` every job gets
   inputs.py      Precogly's source and images, for jobs that scan them
   run.py         one run: jobs, report checks, meta.json
-  sarif.py       rewrites SARIF paths to repository paths; not yet called
   events.py      the events a run writes as it goes, versioned
   remote.py      lab run --remote: the lab-run unit on the box, and following it
   progress.py    drawing a run's events, live on a terminal
-  command/       every external effect, a process or an HTTP request, as a READ
-                 or a WRITE; --dry-run performs the reads and prints the writes
-    core/        the effect types and the runners that perform them
+  command/       every process lab starts, as a READ or a WRITE, and the runners
+                 that perform them; --dry-run performs the reads and prints the
+                 writes
   harness/       the cross-tenant harness
 ```
 

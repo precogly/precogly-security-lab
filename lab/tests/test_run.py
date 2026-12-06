@@ -13,9 +13,9 @@ from importlib.resources import files
 from pathlib import Path
 
 import pytest
+from fake import FakeRunner
 
 from lab.command import Command, DryRunRunner, Effect, Result
-from lab.command.fake import FakeRunner
 from lab.job import Findings, Input, load_job
 from lab.run import Status, Stopped, execute, run_id, stop_on_sigterm
 from lab.target import load_target
@@ -103,7 +103,6 @@ def test_a_finished_job_records_where_its_report_is(tmp_path: Path) -> None:
     assert outcome.report == report
     assert meta(box)["status"] == "ok"
     assert meta(box)["report"] == report
-    assert not box.requests
 
 
 def test_a_missing_report_fails_the_job(tmp_path: Path) -> None:
@@ -201,7 +200,8 @@ def test_a_stop_kills_the_job_records_it_and_runs_nothing_after(
 ) -> None:
     box = real_box(StopsDuring("first"))
     events: list[dict[str, object]] = []
-    first, second = replace(ZAP, name="first"), replace(ZAP, name="second")
+    first = replace(ZAP, name="first", findings=Findings.TRIVY)
+    second = replace(ZAP, name="second")
 
     with pytest.raises(Stopped):
         execute(
@@ -210,7 +210,7 @@ def test_a_stop_kills_the_job_records_it_and_runs_nothing_after(
 
     assert ("docker", "kill", "lab-20261017t163000z-94dd831-first") in box.argvs()
     # A partial report would resolve every finding it lacks.
-    assert not box.requests
+    assert not any("psql" in argv for argv in box.argvs())
     assert meta(box)["status"] == "stopped"
     assert not any("second" in arg for a in box.argvs() for arg in a)
     assert [(e["type"], e.get("status"), e.get("stopped")) for e in events[-2:]] == [

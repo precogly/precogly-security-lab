@@ -19,8 +19,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from lab.command import aws
-from lab.command.core import Command, CommandRunner, Effect
+from lab.command import Command, CommandRunner, Effect, aws
 from lab.trivy import Finding
 
 # The client runs from the server's image, so psql and the server share a

@@ -6,7 +6,7 @@ not justify a dependency.
 
 from __future__ import annotations
 
-from lab.command.core import Command, CommandRunner, Effect
+from lab.command import Command, CommandRunner, Effect
 
 PROJECT = "precogly-seclab"
 

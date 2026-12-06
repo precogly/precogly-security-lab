@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from lab.command.core import Command, CommandRunner, Effect
+from lab.command import Command, CommandRunner, Effect
 
 
 def run_job(

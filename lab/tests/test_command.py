@@ -3,32 +3,24 @@
 from __future__ import annotations
 
 import io
-import json
 import sys
-import threading
-from collections.abc import Iterator
-from email.parser import BytesParser
-from email.policy import HTTP
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from fake import FakeRunner
 
 from lab.command import (
     Command,
     CommandError,
     DryRunRunner,
     Effect,
-    HttpRequest,
     LiveRunner,
     aws,
     dns,
     docker,
     git,
 )
-from lab.command.fake import FakeRunner
 
-TOKEN = "api-token-0123456789abcdef"
 HOST = "precogly.benchshed.com"
 # What `getent ahostsv4` prints on the scanner box, where the VPC's private
 # zone answers.
@@ -115,119 +107,10 @@ def test_dry_run_never_shows_a_secret_value(tmp_path: Path) -> None:
     assert "API_KEY=<redacted>" in out.getvalue()
 
 
-class Echo(BaseHTTPRequestHandler):
-    """Answers every request with what it received, as JSON; 418 for /fail."""
-
-    def do_GET(self) -> None:
-        self._answer(b"")
-
-    def do_POST(self) -> None:
-        self._answer(self.rfile.read(int(self.headers["Content-Length"])))
-
-    def _answer(self, body: bytes) -> None:
-        form: dict[str, str] = {}
-        if body:
-            raw = f"Content-Type: {self.headers['Content-Type']}\r\n\r\n".encode()
-            for part in BytesParser(policy=HTTP).parsebytes(raw + body).iter_parts():
-                payload = part.get_payload(decode=True)
-                assert isinstance(payload, bytes)
-                form[str(part.get_param("name", header="content-disposition"))] = (
-                    payload.decode()
-                )
-        echoed = {
-            "path": self.path,
-            "authorization": self.headers["Authorization"],
-            "form": form,
-        }
-        if self.path.startswith("/fail"):
-            echoed["detail"] = f"rejected {self.headers['Authorization']}"
-        status = 418 if self.path.startswith("/fail") else 200
-        self.send_response(status)
-        self.end_headers()
-        self.wfile.write(json.dumps(echoed).encode())
-
-    def log_message(self, format: str, *args: object) -> None:
-        pass
-
-
-@pytest.fixture
-def echo_url() -> Iterator[str]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
-    server.shutdown()
-
-
-def test_a_request_sends_query_header_form_and_file(
-    echo_url: str, tmp_path: Path
-) -> None:
-    report = tmp_path / "report.json"
-    report.write_text('{"site": []}')
-    request = HttpRequest(
-        "POST",
-        f"{echo_url}/api/import/",
-        Effect.WRITE,
-        query=(("status", "Open"), ("status", "In review")),
-        headers={"Authorization": f"APIToken {TOKEN}"},
-        # A value starting with @ is text, never a file to read.
-        form={"service": "@semgrep"},
-        file=("file", report),
-    )
-    echoed = json.loads(LiveRunner().request(request).body)
-    assert echoed["path"] == "/api/import/?status=Open&status=In+review"
-    assert echoed["authorization"] == f"APIToken {TOKEN}"
-    assert echoed["form"] == {"service": "@semgrep", "file": '{"site": []}'}
-
-
-def test_a_failed_request_shows_the_body_but_never_the_token(echo_url: str) -> None:
-    request = HttpRequest(
-        "GET",
-        f"{echo_url}/fail",
-        Effect.READ,
-        headers={"Authorization": f"APIToken {TOKEN}"},
-    )
-    with pytest.raises(CommandError, match=r"HTTP 418[\s\S]*rejected") as err:
-        LiveRunner().request(request)
-    assert TOKEN not in str(err.value)
-    assert "Authorization: <redacted>" in str(err.value)
-
-
-def test_an_unreachable_host_is_an_error() -> None:
-    # Port 9 (discard) on loopback: nothing listens there in CI or on a laptop.
-    request = HttpRequest("GET", "http://127.0.0.1:9/", Effect.READ, timeout=2)
-    with pytest.raises(CommandError, match=r"127\.0\.0\.1:9"):
-        LiveRunner().request(request)
-
-
-def test_dry_run_sends_reads_and_prints_writes(tmp_path: Path) -> None:
-    inner, out = FakeRunner(), io.StringIO()
-    inner.respond("GET", "/api/runs/", body='{"results": []}')
-    runner = DryRunRunner(inner, out)
-    auth = {"Authorization": f"Bearer {TOKEN}"}
-
-    read = HttpRequest("GET", "https://store/api/runs/", Effect.READ, headers=auth)
-    write = HttpRequest(
-        "POST",
-        "https://store/api/import/",
-        Effect.WRITE,
-        headers=auth,
-        form={"service": "zap-baseline"},
-        file=("file", tmp_path / "report.json"),
-    )
-    assert runner.request(read).body == '{"results": []}'
-    runner.request(write)
-
-    assert [r.method for r in inner.requests] == ["GET"]
-    printed = out.getvalue()
-    assert printed.startswith("would send: POST https://store/api/import/")
-    assert "service=zap-baseline" in printed
-    assert TOKEN not in printed
-
-
 # The effect labels are what keep --dry-run from doing anything. A command that
 # changes something must say WRITE; this is the list to extend with each one.
 def test_effects(tmp_path: Path) -> None:
-    writes: list[Command | HttpRequest] = [
+    writes: list[Command] = [
         docker.run_job(["docker", "run"], secrets={}, timeout=1, log=tmp_path / "l"),
         docker.kill("c"),
         docker.build(tmp_path, dockerfile=tmp_path / "D", target="prod", tag="t:1"),
@@ -258,26 +141,6 @@ def test_the_target_must_resolve_to_a_private_address() -> None:
     runner.on("getent", stdout="104.21.32.1     STREAM precogly.benchshed.com\n")
     with pytest.raises(CommandError, match="public address"):
         dns.private_address(runner, HOST)
-
-
-def test_a_program_off_path_is_found_where_it_was_searched_for(tmp_path: Path) -> None:
-    # A CLI shipped inside a macOS app bundle is on the shell only through an
-    # alias, which a subprocess never sees.
-    program = tmp_path / "Tool"
-    program.write_text('#!/bin/sh\necho found "$@"\n')
-    program.chmod(0o755)
-    command = Command(("no-such-program-xyz", "status"), Effect.READ, search=(program,))
-    assert LiveRunner().run(command).stdout == "found status\n"
-
-
-def test_a_missing_program_says_how_to_install_it() -> None:
-    command = Command(
-        ("no-such-program-xyz",),
-        Effect.READ,
-        install_hint="install it: https://example.com/download",
-    )
-    with pytest.raises(CommandError, match="not installed; install it: https"):
-        LiveRunner().run(command)
 
 
 def test_stream_yields_lines_as_they_come_and_stops_when_closed() -> None:

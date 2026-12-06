@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from lab.command.core import Command, CommandRunner, Effect, Result
+from lab.command import Command, CommandRunner, Effect, Result
 
 
 def test_non_empty(path: Path) -> Command:

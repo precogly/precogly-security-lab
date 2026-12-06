@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 
-from lab.command.core import Command, CommandError, CommandRunner, Effect
+from lab.command import Command, CommandError, CommandRunner, Effect
 
 
 def ahostsv4(host: str) -> Command:
