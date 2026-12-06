@@ -1126,10 +1126,11 @@ name      = "trivy-backend"
 image     = "aquasec/trivy:0.76.0"               # a tag, never `latest`
 inputs    = ["precogly-images"]                  # mounted read-only under /in
 command   = ["image", "--input", "/in/precogly-images/backend.tar",
-             "--scanners", "vuln", "--format", "cyclonedx",
-             "--output", "/out/report.cdx.json"]
-report    = "report.cdx.json"                    # relative to /out
+             "--scanners", "vuln", "--format", "json",
+             "--output", "/out/report.json"]
+report    = "report.json"                        # relative to /out
 timeout   = "30m"
+findings  = "trivy"                              # parsed into the store (D18)
 ```
 
 ```toml
