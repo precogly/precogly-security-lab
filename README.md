@@ -1,88 +1,73 @@
-# precogly-security-lab
+# Precogly security lab
 
-Precogly's security lab: a Precogly deployment for scanners and pentest agents to
-attack.
+A private copy of [Precogly](https://github.com/precogly/precogly) on AWS that we
+attack on purpose with scanners and a fuzzer.
 
-It runs on AWS. People reach it in a browser through Cloudflare Access, with an
-emailed one-time PIN; nothing on the internet reaches a box. It is not a hosting
-offering ([#66][66]).
+It's for Precogly's maintainers. It isn't a way to host Precogly ([#66][66]).
 
-## How it works
+## What's in it
 
-```text
-  you, teammates ── browser, PIN ──► Cloudflare Access ── tunnel ──► findings box
-                                                                     (cloudflared)
-                                                                         │
-                                                                         ▼ :443
-  scanner box ── VPC, private name ─────────────────────────────►  precogly   Precogly, as its
-       │                                                           instance   AWS guide deploys it
-       │  scanners and agents run here; `lab` runs each one and keeps
-       │  its report in the run's directory on the box
-  operator ── ssh scanner, over SSM Session Manager ──► any box
+Three machines in one AWS network:
+
+| Machine | What runs on it | Who can reach it |
+|---|---|---|
+| **precogly** | Precogly at the latest commit on `main`, seeded with two organizations so cross-tenant access can be tested | People, through Cloudflare Access; scanners, directly inside the network |
+| **scanner** | Every scan, each in its own container, started by the `lab` command | Maintainers, with `ssh scanner` |
+| **findings** | The Cloudflare tunnel, and Postgres holding the findings | The scanner machine, to store findings |
+
+None of them accepts a connection from the internet. People come in through a
+Cloudflare tunnel, and `ssh` goes through AWS Session Manager.
+
+## Using it
+
+**Open Precogly.** Go to <https://precogly.benchshed.com>. Cloudflare emails you a
+one-time code; after that, Precogly's own login page accepts `admin@precogly.dev` /
+`admin123`. Cloudflare lets in only the addresses listed in `access_emails` in the
+lab's Terraform settings.
+
+**Run a scan.** Set up `ssh scanner` and install `lab` on your laptop
+([`docs/setup.md`](docs/setup.md), sections 3 and 6), then:
+
+```sh
+lab jobs                          # list the scans
+lab run --remote trivy-backend    # run one on the scanner machine and watch it
+lab run --remote --all            # run every scan
 ```
 
-- **precogly** is Precogly at the latest commit of `main`, deployed with Precogly's
-  own [AWS self-hosting guide][guide] and its seed data: two organizations, so
-  cross-tenant access can be tested. Everyone uses one name,
-  `precogly.benchshed.com`; scanners resolve it to the instance's private address
-  and skip Cloudflare.
-- **scanner** is where every scanner and AI pentest agent runs, on its own box so
-  that untrusted code stays off teammates' laptops.
-- **findings** runs `cloudflared`, so the tunnel's credential is not on the
-  target. The findings app will run here too.
-
-There is no findings record yet. SecObserve held the findings until 2026-12. Its
-replacement, the lab's own store and findings app, is planned in
-[`docs/mvp.md`](docs/mvp.md).
-
-Every scan runs through one command, `lab`, so adding a scanner is one definition
-file, not another script. See [`lab/README.md`](lab/README.md).
-
-## Repository layout
-
 ```text
-  terraform/   the network, the three boxes with their first-boot scripts, and
-               the Cloudflare tunnel and Access application
-  lab/         the `lab` CLI and the cross-tenant harness (Python, uv)
-  docs/
-    setup.md   standing the lab up: accounts, Terraform, SSH over SSM, checks
-    design.md  why it is built this way: decisions, rejected alternatives, phases
-    mvp.md     the next steps: the findings store and app
+scanner box: lab at 6ecffe61c76e
+run 20261206T054121Z-891a2d7, Precogly at 891a2d7
+  ✓ trivy-backend    ok · report.json · 898 stored (0m28s)
 ```
 
-## Getting started
+The scan keeps running if you close your laptop; `lab run --remote --attach` picks
+it up again.
 
-Follow [`docs/setup.md`](docs/setup.md): the Cloudflare token, `terraform apply`,
-an `~/.ssh/config` entry, then the checks.
+## The scans
 
-## Status
-
-| | |
+| Scan | What it looks at |
 |---|---|
-| Network, Precogly, scanner and findings boxes | built on Cloudflare Access and SSM; setup.md's checks not yet run since the move off Tailscale |
-| `lab` CLI | `lab jobs`, `lab run`, `--dry-run`; reports kept on the scanner box |
-| Jobs | `semgrep`, `trivy-*`, `zap-baseline`, `schemathesis` |
-| `lab run --remote` (run from a laptop, follow) | built; checked end to end over Tailscale SSH, not yet over SSM |
-| `lab run --check` | designed, not built |
-| Findings store and app | planned, [`docs/mvp.md`](docs/mvp.md) steps 2 and 3 |
-| Cross-tenant harness | stack and fuzzing checked; authorization oracle and milestone probes still under review |
-| Fargate scan jobs, orchestration | later phases, not started |
+| `trivy-backend` | Known vulnerabilities in the backend's container image |
+| `trivy-frontend` | Known vulnerabilities in the frontend's container image |
+| `semgrep` | Precogly's source code |
+| `zap-baseline` | The running site, without logging in |
+| `schemathesis` | Every API endpoint, including whether one organization can read another's data |
 
-First milestone, parked until the harness's findings reach the store: the harness
-finds [#226][226], [#227][227] or [#405][405], open Precogly authorization bugs.
+Every report is kept on the scanner machine, under `/var/lib/lab/runs/`. A scan
+whose job file names a `findings` parser also writes its findings to Postgres on
+the findings machine.
 
-## Design
+## Repository
 
-Read [`docs/design.md`](docs/design.md) before adding anything. Two anti-goals:
+```text
+terraform/   the network, the three machines and the Cloudflare setup
+lab/         the `lab` command, the scan definitions and the cross-tenant fuzzer
+docs/
+  setup.md   building the lab from nothing
+  design.md  why it's built the way it is
+  mvp.md     the current plan
+```
 
-- **Build the findings store only as far as it teaches.** This reverses the
-  original anti-goal (D18). Detection results have nowhere upstream to live, and
-  the finding lifecycle is vulnerability-management work the lab sets out to learn.
-- **Do not let the AI layer become the project.** An autonomous pentest agent is one
-  more sandboxed job; the isolation around it is the work.
+To build or rebuild the lab, follow [`docs/setup.md`](docs/setup.md).
 
 [66]: https://github.com/precogly/precogly/issues/66
-[226]: https://github.com/precogly/precogly/issues/226
-[227]: https://github.com/precogly/precogly/issues/227
-[405]: https://github.com/precogly/precogly/issues/405
-[guide]: https://github.com/precogly/precogly/blob/ac22b875c5542a9be1db73f53373f0fa5eac22cc/docs/guides/self-hosting-aws.md
