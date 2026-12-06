@@ -745,41 +745,66 @@ What it costs:
 
 ### App findings
 
-ZAP baseline and the Schemathesis harness report a rule matched at a request
-to the running Precogly, not at a package or a line of source, so their
-findings go in a third table, `app_finding`: the rule, its title and message,
-the method and route, the parameter, the evidence (the response text the rule
-matched), severity, confidence, CWE, and references. Neither job stored
-anything before this: both ran in every full run and their reports stayed in
-the run's directory, which `lab` prunes.
+ZAP baseline and the Schemathesis harness report a rule matched against the
+running Precogly, not at a package or a line of source, so their findings go
+in a third table, `app_finding`: the rule, its title and description, where it
+matched (a request, or a list of URLs), the evidence, severity, confidence,
+CWE, and references. Neither job stored anything before this: both ran in
+every full run and their reports stayed in the run's directory, which `lab`
+prunes.
 
-1. **Reading the reports.** ZAP's traditional JSON lists alerts, each with its
-   instances (URI, method, parameter, evidence), a risk code and a CWE id. The
-   harness already writes SARIF with the request as the location's URI
-   (`GET /api/assets/{id}`), which `lab.sarif` reads once it accepts a location
-   that is not a file.
-2. **Identity across runs** is the rule, the method, the route and the
-   parameter. ZAP reports concrete URLs, so `lab` drops the query string and
-   keeps the path; the harness already keys by route and never by object ID
-   (job contract, item 10).
-3. **Severity.** ZAP's risk codes map high, medium and low to the same three;
-   its informational alerts are stored as low with confidence kept, rather than
-   dropped, because a baseline scan's informational alerts (a missing header on
-   one path) are most of what it reports. The harness's SARIF levels map as
-   Semgrep's do.
-4. **Checked against real reports before merging:** no report of either job
-   exists on the scanner box on 2026-12-06, so the parsers start from a fresh
-   run of each, as the Trivy and Semgrep parsers did.
+1. **ZAP's report.** Its traditional JSON lists alerts, each with its
+   instances: URL, method, parameter, evidence. At Precogly `27d8ae2`
+   (2026-12-06) the baseline scan raised 15 alerts over 56 instances, all about
+   response headers and caching: 4 medium (the CSP's `unsafe-inline` and
+   wildcard directives), 8 low (missing HSTS, `X-Content-Type-Options`,
+   Permissions-Policy and the Cross-Origin headers, a versioned `Server`
+   header), 3 informational.
+2. **One finding per ZAP alert,** with its URLs as a list beside it. Per URL
+   would make the findings churn: ZAP reports Vite's hashed bundles
+   (`/assets/index-BW57Itdg.js`), whose names change with every frontend
+   build, so each deploy would show those findings gone and new again. Most
+   tools surveyed on 2026-12-06 do the same: DefectDojo and SecObserve make
+   one finding per alert, and ZAP's own GitHub Actions compare runs per alert.
+   GitLab's ZAP analyzer makes one per URL but merges about 35 noisy rules,
+   CSP and `X-Content-Type-Options` among them, into one finding with no path,
+   to stop this churn.
+3. **Identity across runs** is the alert's `alertRef`, not its plugin id.
+   ZAP's CSP rule (plugin 10055) raises four different alerts, `10055-4` to
+   `10055-13`, which a plugin id would merge into one; the GitHub Actions and
+   ZAP's SARIF report key by plugin id and merge them. Severity stays out of
+   the identity, as it does in GitLab, so a rule whose risk changes between
+   ZAP versions updates its finding rather than showing one gone and one new.
+   That `alertRef` stays the same across ZAP versions is not yet checked; the
+   job pins ZAP 2.17.0, so it matters only at an upgrade.
+4. **A partial fix shows in the URL count.** A finding is gone only when no URL
+   raises it, which is right for these alerts: a header is set once, in Caddy
+   or Django, and a URL still failing means the problem is still there. So that
+   a partial fix or a new failing page is not silent, the app shows a
+   finding's URL count against the previous run's (`5 → 3 URLs`).
+5. **Severity.** ZAP's risk codes map high, medium and low to the same three,
+   and informational to a new sixth value, `info`, below `low`. Every tool
+   surveyed keeps informational alerts as their own lowest level; none drops
+   them or files them as low. The app leaves `info` out of the tiles' default
+   view and out of the tab's critical-and-high badge. Adding it changes the
+   `severity` check on all three tables and the app's severity list, colours
+   and charts.
+6. **The harness's report** is SARIF with the request as the location
+   (`GET /api/assets/{id}`), keyed by route and never by object id (job
+   contract, item 10), so its findings are one per rule and request and need
+   no URL list. `lab.sarif` reads it once it accepts a location that is not a
+   file. Its first stored report is still to be read.
 
 Rejected: putting the route in `code_finding.path`. The app would link it to a
-file on GitHub that does not exist, and a parameter and evidence have no
-column there.
+file on GitHub that does not exist, and a URL list and evidence have no column
+there.
 
 What it costs:
 
+- A fix on one page of several does not show as gone, only as a lower URL
+  count.
 - A third shape the app's table, CSV export and drawer each handle.
-- A route ZAP finds under two spellings (a trailing slash) shows as two
-  findings.
+- `info` is a sixth severity every view has to place.
 
 ### Run comparison
 
