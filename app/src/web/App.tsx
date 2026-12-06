@@ -1,5 +1,6 @@
-// The sections as tabs across the top. A section opens on its tools' latest
-// runs in one table; a chip narrows it to one tool, which brings that tool's run
+// The overview, then the sections, as tabs across the top. The overview lists
+// every tool's latest run and opens on load. A section opens on its tools'
+// latest runs in one table; a chip narrows it to one tool, which brings that tool's run
 // picker and its charts across runs. The section, tool and run are kept in the
 // URL (?section=code&tool=semgrep&run=<run id>), so a link opens the same view
 // and the back button returns to the previous one.
@@ -12,7 +13,8 @@ import { PackageRun } from "@/components/PackageRun";
 import { RequestStatus } from "@/components/RequestStatus";
 import { RunDialog } from "@/components/RunDialog";
 import { RunHeader } from "@/components/RunHeader";
-import { TopBar, type SectionTab } from "@/components/TopBar";
+import { Overview } from "@/components/Overview";
+import { TopBar, type Place, type SectionTab } from "@/components/TopBar";
 import { RunCharts } from "@/components/charts/RunCharts";
 import { getJson } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -92,29 +94,40 @@ export function App() {
       }))
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [scans, labJobs]);
+  // Grouped by section in tab order, then by title, so the overview reads like
+  // the tabs. Memoised because the overview fetches whenever this list changes.
+  const overviewTools = useMemo(() => {
+    const order = new Map(SECTIONS.map(([id], i) => [id, i]));
+    return [...tools].sort((a, b) => order.get(a.section)! - order.get(b.section)!);
+  }, [tools]);
   const titleOf = useCallback(
     (name: string) => labJobs.find((j) => j.name === name)?.title ?? name,
     [labJobs],
   );
 
-  const tabs: SectionTab[] = SECTIONS.map(([id, label]) => {
+  const sectionTabs: SectionTab[] = SECTIONS.map(([id, label]) => {
     const own = tools.filter((t) => t.section === id);
     return {
       id,
       label,
       present: own.length > 0,
-      urgent: own.reduce((n, t) => n + t.latest.bySeverity.critical + t.latest.bySeverity.high, 0),
+      counts: {
+        urgent: own.reduce((n, t) => n + t.latest.bySeverity.critical + t.latest.bySeverity.high, 0),
+        total: own.reduce((n, t) => n + t.latest.findingCount, 0),
+      },
     };
   })
     .filter((t) => t.present)
     .map(({ present: _, ...t }) => t);
+  const tabs: SectionTab[] = tools.length > 0 ? [{ id: "overview", label: "Overview" }, ...sectionTabs] : [];
 
   // A section, tool or run the URL names but the store lacks falls back: to the
-  // tool's own section, then the first section; to all its tools; to the
-  // tool's latest run.
+  // tool's own section, then the overview; to all its tools; to the tool's
+  // latest run.
   const named = tools.find((t) => t.name === view.tool);
-  const section: Section | null =
+  const place: Place | null =
     tabs.find((t) => t.id === view.section)?.id ?? named?.section ?? tabs[0]?.id ?? null;
+  const section: Section | null = place === "overview" ? null : place;
   const inSection = useMemo(() => tools.filter((t) => t.section === section), [tools, section]);
   // A section with one tool is that tool: its picker and charts show at once.
   const tool = (named && named.section === section ? named : undefined) ?? (inSection.length === 1 ? inSection[0] : undefined);
@@ -139,7 +152,7 @@ export function App() {
     setView(next);
   };
 
-  const sectionLabel = SECTIONS.find(([id]) => id === section)?.[1];
+  const sectionLabel = place === "overview" ? "Overview" : SECTIONS.find(([id]) => id === section)?.[1];
   useEffect(() => {
     const here = tool ? tool.title : sectionLabel;
     document.title = here ? `${here} · Precogly lab` : "Precogly lab";
@@ -149,7 +162,7 @@ export function App() {
     <div className="min-h-screen">
       <TopBar
         tabs={tabs}
-        section={section}
+        section={place}
         onSection={(s) => go({ section: s, tool: null, run: null })}
         email={me}
         actions={<RunDialog disabled={active} scans={scans ?? []} onQueued={setRequest} />}
@@ -171,6 +184,19 @@ export function App() {
       {error && <div className="border-b bg-destructive/10 px-8 py-2 font-mono text-xs text-destructive">{error}</div>}
       <main className="mx-auto max-w-[120rem] px-8 py-6">
         {scans?.length === 0 && <p className="text-sm text-muted-foreground">No runs in the store yet.</p>}
+        {place === "overview" && (
+          <>
+            <h1 className="text-xl font-semibold">Overview</h1>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Each tool's latest run, with new and gone against that tool's previous run.
+            </p>
+            <Overview
+              tools={overviewTools}
+              onOpen={(t) => go({ section: t.section, tool: t.name, run: null })}
+              onError={onError}
+            />
+          </>
+        )}
         {section && (
           <>
             <h1 className="text-xl font-semibold">{sectionLabel}</h1>

@@ -9,6 +9,7 @@ import { CodeDetailDrawer } from "@/components/CodeDetailDrawer";
 import { CodeFindingsTable, type CodeRow } from "@/components/CodeFindingsTable";
 import { Comparison } from "@/components/RunHeader";
 import { WithDetail } from "@/components/DetailPanel";
+import { Pager, usePage } from "@/components/Pager";
 import { SummaryTiles } from "@/components/SummaryTiles";
 import { TopTen } from "@/components/charts/TopTen";
 import { Button } from "@/components/ui/button";
@@ -84,6 +85,8 @@ export function CodeRun({
   const bySeverity = useMemo(() => countBySeverity(filterCodeExceptSeverity(all, filters)), [all, filters]);
   const shown = useMemo(() => sortCode(applyCodeFilters(all, filters), sort), [all, filters, sort]);
   const compared = run !== null && run.previous.some((p) => p !== null);
+  const rows: CodeRow[] = showGone ? (run?.gone ?? []) : shown;
+  const { page, pager } = usePage(rows, [filters, sort, showGone, run]);
 
   // The weaknesses behind the most findings. A finding with two CWEs counts
   // under both, so the bars can add up to more than the findings.
@@ -168,7 +171,7 @@ export function CodeRun({
                 <p className="p-6 text-sm text-muted-foreground">Loading…</p>
               ) : showGone ? (
                 <CodeFindingsTable
-                  findings={run.gone}
+                  findings={page}
                   onSelect={setSelected}
                   selected={selected}
                   empty="Nothing from the previous run is gone."
@@ -176,7 +179,7 @@ export function CodeRun({
                 />
               ) : (
                 <CodeFindingsTable
-                  findings={shown}
+                  findings={page}
                   onSelect={setSelected}
                   selected={selected}
                   empty={all.length === 0 ? "This run found nothing." : "No findings match these filters."}
@@ -186,10 +189,13 @@ export function CodeRun({
                 />
               )}
             </div>
-            {run && !showGone && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                {shown.length} of {all.length} findings
-              </p>
+            {run && (
+              <div className="mt-2 flex items-center justify-between gap-4">
+                <p className="text-xs text-muted-foreground">
+                  {showGone ? `${run.gone.length} gone` : `${shown.length} of ${all.length} findings`}
+                </p>
+                <Pager {...pager} />
+              </div>
             )}
           </>
         }

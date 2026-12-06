@@ -3,9 +3,10 @@
 // fix version, so a code run passes no `fix` and gets no fix tile. Only ZAP
 // reports `info`, so only an app run passes `info` and gets its tile.
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { Check } from "lucide-react";
 import { SEVERITIES, type Severity } from "../../shared/types.ts";
-import { SEVERITY_BG, capitalize } from "@/lib/severity";
+import { capitalize } from "@/lib/severity";
 import { cn } from "@/lib/utils";
 
 function Tile({
@@ -13,14 +14,18 @@ function Tile({
   count,
   active,
   onClick,
-  accent,
+  color,
+  dimmed = false,
   hint,
 }: {
   label: string;
   count: number | string;
   active: boolean;
   onClick?: () => void;
-  accent?: string;
+  /** A CSS colour for the stripe and, when chosen, the border, tint and ring. */
+  color?: string;
+  /** Another tile of the same kind is chosen, so this one recedes. */
+  dimmed?: boolean;
   hint?: ReactNode;
 }) {
   return (
@@ -29,13 +34,21 @@ function Tile({
       onClick={onClick}
       disabled={!onClick}
       aria-pressed={active}
+      // The colour rides a variable so one set of classes serves every tile.
+      style={{ "--tile": color ?? "var(--ring)" } as CSSProperties}
       className={cn(
-        "relative overflow-hidden rounded-lg border bg-card px-3.5 py-3 text-left shadow-xs transition-colors",
+        "relative overflow-hidden rounded-lg border bg-card px-3.5 py-3 text-left shadow-xs transition",
         onClick && "hover:border-ring/40",
-        active && "border-ring ring-2 ring-ring/20",
+        active && "border-(--tile) bg-(--tile)/10 ring-2 ring-(--tile)/30 hover:border-(--tile)",
+        dimmed && "opacity-55 hover:opacity-100",
       )}
     >
-      {accent && <span className={cn("absolute inset-y-0 left-0 w-1", accent)} />}
+      {color && <span className="absolute inset-y-0 left-0 w-1 bg-(--tile)" />}
+      {active && (
+        <span className="absolute top-2 right-2 flex size-4 items-center justify-center rounded-full bg-(--tile) text-white">
+          <Check className="size-3" strokeWidth={3} />
+        </span>
+      )}
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="mt-1 font-mono text-2xl font-semibold tabular-nums">{count}</div>
       {hint && <div className="mt-0.5 text-[11px] text-muted-foreground">{hint}</div>}
@@ -76,13 +89,14 @@ export function SummaryTiles({
           key={s}
           label={capitalize(s)}
           count={bySeverity[s]}
-          accent={SEVERITY_BG[s]}
+          color={`var(--sev-${s})`}
           active={severities.has(s)}
+          dimmed={severities.size > 0 && !severities.has(s)}
           onClick={() => onSeverity(s)}
         />
       ))}
       {fix && (
-        <Tile label="Fix available" count={fix.count} accent="bg-emerald-500" active={fix.only} onClick={fix.onToggle} />
+        <Tile label="Fix available" count={fix.count} color="var(--color-emerald-500)" active={fix.only} onClick={fix.onToggle} />
       )}
       <Tile
         label="New since last run"

@@ -883,6 +883,14 @@ is in `app/`.
    one chip narrows the table to that tool, and only then does the run picker
    appear, listing that tool's runs newest first.
 
+   The app opens on an Overview tab, before the sections: one row per tool, with
+   its section, its latest run, its counts by severity, and its new and gone
+   against its previous run. A row opens that tool. Without it, what the other
+   sections hold is unknown until each tab is opened. A tab's badge is its
+   critical and high count, in red, or its total, muted, when it has neither,
+   so a section with findings never looks empty: Running app's 15 ZAP alerts
+   on 2026-12-06 had no critical or high, and its tab showed no number.
+
    Runs belong to a tool, so "new" and "gone" are worked out per tool, each run
    against that tool's previous run, and the section shows each tool's latest
    run. The section, the tool and the run are in the URL
@@ -895,7 +903,12 @@ is in `app/`.
 
    For a run: counts per severity (each a filter), new and gone since the previous
    run, search, sortable columns, CSV export of the filtered rows, and a detail
-   panel. A package job adds the fix-available count, the Base image, Dockerfile
+   panel. The table shows 50 rows a page by default, with 10, 25 and 100 on
+   offer as in MUI's table, the choice kept in the browser. Pages are sliced in
+   the browser, which already
+   holds the run for the tiles and filters; the largest run on 2026-12-06 was
+   the backend image's 900 findings, so paging on the server would buy
+   nothing yet. A package job adds the fix-available count, the Base image, Dockerfile
    and Dependencies tabs by `origin`, and in the panel the advisory text, CVSS and
    its vector. A code job's table shows the rule, the file and line, and the
    message; its panel adds the matched code and the OWASP categories. A run is
