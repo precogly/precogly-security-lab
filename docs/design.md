@@ -1460,6 +1460,55 @@ report are not built.
   restart policy stay until it is retired.
 - Every parser and every matching rule is the lab's to maintain.
 
+### D19 — The findings app: one TypeScript process on the findings box
+
+**Chosen** (2026-12-06), for [`mvp.md`](mvp.md) step 3. The code is in `app/`.
+
+```text
+  guest ── Access ── tunnel ── cloudflared ──► 127.0.0.1:8080  findings-app container
+                                                 ├─ checks Cf-Access-Jwt-Assertion
+                                                 ├─ /api/*  ── lab_reader ──► findings-db
+                                                 └─ /*      the built React bundle
+```
+
+- **One Node process serves the API and the bundle.** The UI is React, copied from
+  Argus, so a TypeScript server keeps one toolchain, one image and one port.
+  Rejected: a Python API beside `lab`. It would share `store.py`'s knowledge of the
+  schema, but `lab` only writes, so there is little to share, and the row shape
+  would be written twice, once per language, either way.
+- **Argus's components are copied, not depended on.** `FindingsTable`,
+  `DetailDrawer`, `SeverityBadge` and the shadcn primitives under them move into
+  `app/` and are rewritten for the store's rows: Argus's `PackageFinding` is a
+  Dependabot alert grouped with its fix PR, and its severities are GitHub's
+  (`moderate`, no `unknown`). Fixes in Argus do not flow here.
+- **`lab_reader` reads; it can SELECT on `scan` and `finding` and nothing else.**
+  The app connects over a Docker network to the `findings-db` container. The box
+  sets a new password for the role at every boot and writes it only to the app's
+  root-only env file. Rejected: a secret in Secrets Manager, as for `lab_writer`.
+  `lab_writer`'s user is on another box, so it needs the secret to connect. The
+  app runs where the password is set, so a secret would add an IAM grant and
+  nothing else.
+- **Every request is checked against Access's JWT.** The app verifies
+  `Cf-Access-Jwt-Assertion` against the team's signing keys
+  (`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`), the team as issuer,
+  and the findings application's AUD tag as audience, and refuses the request
+  otherwise. The app listens on 127.0.0.1 only, so cloudflared is the only path to
+  it; the check is what keeps that true if a second path appears (D17).
+- **Deployed at a commit, built on the box.** `findings-app-deploy <commit>`,
+  written by user data, runs `docker build` on this repository's git URL at that
+  commit and restarts the container. The operator runs it through SSM Run Command.
+  It is `lab`'s pattern: an exact commit of the public repository, no registry.
+  Rejected: an image in GHCR or ECR. It needs a CI workflow or a push from the
+  laptop, and buys a rebuild-free rollback the lab does not need yet.
+
+**What it costs.**
+
+- A `t3.small` builds the bundle; a build that runs out of memory is a reason to
+  move the build off the box, not to grow it.
+- A second Access application and DNS record, as D17 requires per hostname.
+- The UI shows one run's findings. Comparing runs waits for the lifecycle
+  (`mvp.md`, After the MVP item 1).
+
 ## The AI layer
 
 Two additions and one stage, all additive to the spine — no rearchitecting. The order
