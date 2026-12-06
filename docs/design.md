@@ -856,6 +856,12 @@ is in `app/`.
       and for packages the packages with the most findings, split by whether a
       fix exists. It says where a fix removes the most, from a single run, so
       it ranks what the table shows: one tool's run or the whole section's.
+      Each CWE and OWASP id is shown with its name and links to MITRE's or
+      OWASP's page. The store keeps bare ids, so the app holds the names: OWASP's
+      thirty written out, and CWE's built by `app/scripts/refresh_cwe_names.py`
+      from MITRE's list at a pinned release (5.0), weaknesses and groupings
+      both, since Trivy reports grouping ids. A popup with a description was
+      rejected: those pages describe each weakness already.
 
    Left out: age of open findings, which first-seen dates only measure to the
    nearest run, so it waits for scheduled runs; mean time to remediate and net

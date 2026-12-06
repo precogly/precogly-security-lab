@@ -13,6 +13,7 @@ import { formatDate } from "@/lib/format";
 import type { CodeRow } from "./CodeFindingsTable";
 import { Fact, Link, Section } from "./DetailDrawer";
 import { SeverityBadge } from "./SeverityBadge";
+import { WeaknessList } from "@/components/WeaknessList";
 
 const PRECOGLY_BLOB = "https://github.com/precogly/precogly/blob/";
 
@@ -83,18 +84,7 @@ function CodeBody({ finding: f, precoglySha }: { finding: CodeRow; precoglySha: 
 
       {(f.cwe.length > 0 || f.owasp.length > 0) && (
         <Section label="Weakness">
-          <div className="flex flex-wrap gap-2 font-mono text-xs">
-            {f.cwe.map((c) => (
-              <Link key={c} href={`https://cwe.mitre.org/data/definitions/${c.replace(/^CWE-/, "")}.html`}>
-                {c}
-              </Link>
-            ))}
-            {f.owasp.map((o) => (
-              <span key={o} className="rounded border px-1.5 py-px text-muted-foreground">
-                OWASP {o}
-              </span>
-            ))}
-          </div>
+          <WeaknessList ids={[...f.cwe, ...f.owasp]} />
         </Section>
       )}
 
