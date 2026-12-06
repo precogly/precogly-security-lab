@@ -864,7 +864,15 @@ is in `app/`.
    already give the current count by severity, which every surveyed tool shows
    as a pie or donut.
 
-8. **What it leaves out,** from a survey of Dependency-Track, DefectDojo, SecObserve,
+8. **Theme.** Light, dark, or the system's, chosen from a menu behind an avatar
+   of the signed-in address's initials, and kept in the browser's
+   `localStorage`: it is a preference of one browser, so the store does not
+   hold it. A script in the page's head sets the `dark` class before the first
+   paint, so a dark page never flashes light while the bundle loads. A content
+   security policy added later has to allow that script by its hash. The top
+   bar stays dark in both. The charts' dark colours are their own steps,
+   checked against the dark card (item 7), not the light ones lightened.
+9. **What it leaves out,** from a survey of Dependency-Track, DefectDojo, SecObserve,
    Snyk, Harbor, OSV-Scanner and Dependabot (2026-12-06): exploit signals (EPSS, the
    KEV list), which need new data; triage states with a required comment, which need
    writes.
