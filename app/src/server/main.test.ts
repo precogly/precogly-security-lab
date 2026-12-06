@@ -42,3 +42,23 @@ test("a UI route with a valid token serves index.html", async () => {
   assert.equal(res.status, 200);
   assert.match(await res.text(), /<div id="root">/);
 });
+
+test("a run request must be JSON", async () => {
+  const res = await server.request("/api/run-requests", {
+    method: "POST",
+    headers: { "Cf-Access-Jwt-Assertion": "good", "Content-Type": "text/plain" },
+    body: JSON.stringify({ jobs: ["semgrep"] }),
+  });
+  assert.equal(res.status, 415);
+});
+
+for (const body of [{}, { jobs: [] }, { jobs: ["Semgrep"] }, { jobs: ["semgrep", "semgrep"] }, { jobs: "semgrep" }]) {
+  test(`a run request of ${JSON.stringify(body)} is refused before the database`, async () => {
+    const res = await server.request("/api/run-requests", {
+      method: "POST",
+      headers: { "Cf-Access-Jwt-Assertion": "good", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal(res.status, 400);
+  });
+}

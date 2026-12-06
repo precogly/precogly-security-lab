@@ -135,7 +135,12 @@ uv tool install --force \
   "git+https://github.com/precogly/precogly-security-lab@<commit>#subdirectory=lab"
 lab jobs                          # every job loads
 lab run zap-baseline --dry-run    # reads real values, changes nothing
+sudo systemctl restart lab-worker # the worker loads the new jobs and code
 ```
+
+Restarting `lab-worker` during a run is safe: the run's nonce names its events
+file, so the restarted worker finds the run, waits for it, and records its
+outcome. Requests queued meanwhile wait until the run ends.
 
 `lab` and `uv` are linked into `/usr/local/bin`, so one-shot commands work too:
 `ssh scanner lab run zap-baseline`.

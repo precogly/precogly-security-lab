@@ -79,6 +79,39 @@ CREATE TABLE IF NOT EXISTS code_finding (
     FOREIGN KEY (run_id, job) REFERENCES scan
 );
 
+-- A run someone asked for in the findings app. The app inserts it; `lab worker`
+-- on the scanner box claims it and records how it went (docs/design.md,
+-- "Starting a run").
+CREATE TABLE IF NOT EXISTS run_request (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    jobs         text[]      NOT NULL CHECK (cardinality(jobs) BETWEEN 1 AND 50),
+    requested_by text        NOT NULL,
+    requested_at timestamptz NOT NULL DEFAULT now(),
+    status       text        NOT NULL DEFAULT 'queued'
+                 CHECK (status IN ('queued', 'running', 'finished', 'failed')),
+    started_at   timestamptz,
+    finished_at  timestamptz,
+    -- Names the run's events file on the scanner box, so a restarted worker can
+    -- find the run it started.
+    nonce        text,
+    run_id       text,
+    ok           boolean,
+    error        text
+);
+
+-- One queued request at a time: a run takes the instance's commit when it
+-- starts, so a second request queued behind the first would mostly repeat it.
+-- The app reports the unique violation as "a run is already queued".
+CREATE UNIQUE INDEX IF NOT EXISTS run_request_one_queued
+    ON run_request ((true)) WHERE status = 'queued';
+
+-- The jobs the installed `lab` can run, as `lab worker` found them when it
+-- started. `stores` is null for a job whose report is not stored.
+CREATE TABLE IF NOT EXISTS lab_job (
+    name   text PRIMARY KEY,
+    stores text CHECK (stores IN ('package', 'code'))
+);
+
 -- The scanner box logs in as lab_writer. It runs untrusted code, so the role
 -- can add rows and do nothing else: no SELECT, UPDATE or DELETE, so a
 -- compromised scanner cannot read or rewrite what earlier runs stored.
@@ -89,13 +122,19 @@ EXCEPTION WHEN duplicate_object THEN NULL;
 END
 $$;
 GRANT INSERT ON scan, finding, code_finding TO lab_writer;
+-- `lab worker` claims requests and records their outcome, and publishes its jobs.
+GRANT SELECT, UPDATE (status, started_at, finished_at, nonce, run_id, ok, error)
+    ON run_request TO lab_writer;
+GRANT INSERT, DELETE ON lab_job TO lab_writer;
 
 -- The findings app logs in as lab_reader. It serves anyone Access lets in, so
--- it can read and nothing else.
+-- it can read, and add a run request, and nothing else.
 DO $$
 BEGIN
     CREATE ROLE lab_reader LOGIN;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END
 $$;
-GRANT SELECT ON scan, finding, code_finding TO lab_reader;
+GRANT SELECT ON scan, finding, code_finding, run_request, lab_job TO lab_reader;
+-- The one write: asking for a run. The status columns stay the worker's.
+GRANT INSERT (jobs, requested_by) ON run_request TO lab_reader;

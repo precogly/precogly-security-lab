@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -54,6 +54,20 @@ def ssh(
     )
 
 
+def here(
+    *argv: str, effect: Effect = Effect.READ, timeout: float | None = 60
+) -> Command:
+    """The same command as `ssh` builds, run on the scanner box itself.
+
+    `lab worker` runs there, and starts and watches `lab-run` as a laptop does.
+    """
+    return Command(argv, effect, timeout=timeout)
+
+
+# `ssh` from a laptop, `here` on the box.
+Via = Callable[..., Command]
+
+
 @dataclass(frozen=True)
 class Unit:
     """The `lab-run` unit, as systemd reports it."""
@@ -70,9 +84,9 @@ class Unit:
         return parts[1] if len(parts) > 1 and parts[0] == UNIT else None
 
 
-def unit(runner: CommandRunner) -> Unit:
+def unit(runner: CommandRunner, via: Via = ssh) -> Unit:
     out = runner.run(
-        ssh(
+        via(
             "systemctl",
             "show",
             UNIT,
@@ -99,9 +113,15 @@ def events_file(nonce: str) -> PurePosixPath:
     return EVENTS / f"{nonce}.jsonl"
 
 
-def start(runner: CommandRunner, nonce: str, who: str, selection: list[str]) -> Unit:
+def start(
+    runner: CommandRunner,
+    nonce: str,
+    who: str,
+    selection: list[str],
+    via: Via = ssh,
+) -> Unit:
     """Start `lab run` on the box as `lab-run`, and return the unit."""
-    command = ssh(
+    command = via(
         "sudo",
         "systemd-run",
         f"--unit={UNIT}",
@@ -127,11 +147,11 @@ def start(runner: CommandRunner, nonce: str, who: str, selection: list[str]) -> 
         runner.run(command)
     except CommandError:
         # Lost a race with another start: report it as the lock it is.
-        running = unit(runner)
+        running = unit(runner, via)
         if running.active:
             raise busy(running) from None
         raise
-    return unit(runner)
+    return unit(runner, via)
 
 
 def stop(runner: CommandRunner) -> Unit:
