@@ -1,13 +1,15 @@
-// One package job's run (Trivy on an image): counts, origin tabs, filters and
-// the findings table, with each finding's detail in a drawer.
+// A section's package findings (Trivy on the images): counts, origin tabs,
+// filters and one table across the chosen tools' runs, with each finding's
+// detail in a drawer. Each tool's run is compared with that tool's previous run.
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, Search } from "lucide-react";
-import { originOf, type Finding, type Origin, type RunFindings, type Scan, type Severity } from "../../shared/types.ts";
+import { originOf, type Origin, type RunFinding, type RunFindings, type Scan, type Severity } from "../../shared/types.ts";
 import { DetailDrawer } from "@/components/DetailDrawer";
-import { FindingsTable } from "@/components/FindingsTable";
+import { FindingsTable, type Row } from "@/components/FindingsTable";
 import { Comparison } from "@/components/RunHeader";
 import { SummaryTiles } from "@/components/SummaryTiles";
+import { TopTen } from "@/components/charts/TopTen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -25,31 +27,60 @@ import {
   type Sort,
 } from "@/lib/findings";
 
-export function PackageRun({ scan, onError }: { scan: Scan; onError: (e: string) => void }) {
-  const [run, setRun] = useState<RunFindings | null>(null);
-  const [selected, setSelected] = useState<Finding | null>(null);
+type Tooled = RunFinding & { tool: string };
+
+interface Loaded {
+  findings: Tooled[];
+  gone: Row[];
+  /** One entry per scan: the run each was compared with. */
+  previous: (string | null)[];
+}
+
+export function PackageRun({
+  scans,
+  titleOf,
+  onError,
+}: {
+  scans: Scan[];
+  titleOf: (job: string) => string;
+  onError: (e: string) => void;
+}) {
+  const [run, setRun] = useState<Loaded | null>(null);
+  const [selected, setSelected] = useState<Row | null>(null);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [sort, setSort] = useState<Sort>({ key: "severity", descending: false });
   const [showGone, setShowGone] = useState(false);
+  const several = scans.length > 1;
 
   useEffect(() => {
     setRun(null);
     setShowGone(false);
     setFilters((f) => ({ ...f, onlyNew: false }));
-    const path = `/api/scans/${encodeURIComponent(scan.runId)}/${encodeURIComponent(scan.job)}/findings`;
-    // A slow response for a run no longer selected must not replace the
-    // current run's findings.
+    // A slow response for a selection no longer shown must not replace it.
     let stale = false;
-    getJson<RunFindings>(path).then(
-      (r) => stale || setRun(r),
+    Promise.all(
+      scans.map((s) =>
+        getJson<RunFindings>(
+          `/api/scans/${encodeURIComponent(s.runId)}/${encodeURIComponent(s.job)}/findings`,
+        ).then((r) => ({ r, tool: titleOf(s.job) })),
+      ),
+    ).then(
+      (all) =>
+        stale ||
+        setRun({
+          findings: all.flatMap(({ r, tool }) => r.findings.map((f) => ({ ...f, tool }))),
+          gone: all.flatMap(({ r, tool }) => r.gone.map((f) => ({ ...f, tool }))),
+          previous: all.map(({ r }) => r.previousRunId),
+        }),
       (e) => stale || onError(String(e)),
     );
     return () => {
       stale = true;
     };
-  }, [scan, onError]);
+  }, [scans, titleOf, onError]);
 
   const all = useMemo(() => run?.findings ?? [], [run]);
+  const compared = run !== null && run.previous.some((p) => p !== null);
   const scopeCounts = useMemo(() => {
     const count = (origin: Origin) => all.filter((f) => originOf(f) === origin).length;
     return { all: all.length, base: count("base"), dockerfile: count("dockerfile"), dependency: count("dependency") };
@@ -63,7 +94,20 @@ export function PackageRun({ scan, onError }: { scan: Scan; onError: (e: string)
     () => filterExceptSeverity(all, { ...NO_FILTERS, scope: filters.scope }),
     [all, filters.scope],
   );
-  const newCount = run?.previousRunId ? inScope.filter((f) => f.isNew).length : null;
+  const newCount = compared ? inScope.filter((f) => f.isNew).length : null;
+
+  // The packages carrying the most findings in view, split by whether a fix
+  // exists: where an upgrade removes the most.
+  const topPackages = useMemo(() => {
+    const by = new Map<string, { fix: number; none: number }>();
+    for (const f of inScope) {
+      const entry = by.get(f.package) ?? { fix: 0, none: 0 };
+      if (hasFix(f)) entry.fix += 1;
+      else entry.none += 1;
+      by.set(f.package, entry);
+    }
+    return [...by].map(([label, c]) => ({ label, parts: [c.fix, c.none] }));
+  }, [inScope]);
 
   const toggleSeverity = (s: Severity) =>
     setFilters((f) => {
@@ -74,7 +118,7 @@ export function PackageRun({ scan, onError }: { scan: Scan; onError: (e: string)
 
   return (
     <>
-      <Comparison previousRunId={run ? run.previousRunId : undefined} />
+      <Comparison previous={run?.previous} />
       <SummaryTiles
         bySeverity={bySeverity}
         severities={filters.severities}
@@ -87,10 +131,21 @@ export function PackageRun({ scan, onError }: { scan: Scan; onError: (e: string)
         newCount={newCount}
         newOnly={filters.onlyNew}
         onNew={() => setFilters((f) => ({ ...f, onlyNew: !f.onlyNew }))}
-        goneCount={run?.previousRunId ? run.gone.length : null}
+        goneCount={compared ? run.gone.length : null}
         showGone={showGone}
         onGone={() => setShowGone((g) => !g)}
       />
+
+      {run && (
+        <div className="mt-4">
+          <TopTen
+            title="Packages with the most findings"
+            series={["Fix available", "No fix"]}
+            rows={topPackages}
+            mono
+          />
+        </div>
+      )}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <Tabs value={filters.scope} onValueChange={(v) => setFilters((f) => ({ ...f, scope: v as Scope }))}>
@@ -114,7 +169,7 @@ export function PackageRun({ scan, onError }: { scan: Scan; onError: (e: string)
           variant="outline"
           size="sm"
           disabled={shown.length === 0}
-          onClick={() => download(`${scan.runId}-${scan.job}.csv`, toCsv(shown))}
+          onClick={() => download(`${scans.map((s) => s.job).join("+")}.csv`, toCsv(shown))}
         >
           <Download /> CSV
         </Button>
@@ -124,7 +179,12 @@ export function PackageRun({ scan, onError }: { scan: Scan; onError: (e: string)
         {!run ? (
           <p className="p-6 text-sm text-muted-foreground">Loading…</p>
         ) : showGone ? (
-          <FindingsTable findings={run.gone} onSelect={setSelected} empty="Nothing from the previous run is gone." />
+          <FindingsTable
+            findings={run.gone}
+            onSelect={setSelected}
+            empty="Nothing from the previous run is gone."
+            showTool={several}
+          />
         ) : (
           <FindingsTable
             findings={shown}
@@ -132,6 +192,7 @@ export function PackageRun({ scan, onError }: { scan: Scan; onError: (e: string)
             empty={all.length === 0 ? "This run found nothing." : "No findings match these filters."}
             sort={sort}
             onSort={setSort}
+            showTool={several}
           />
         )}
       </div>

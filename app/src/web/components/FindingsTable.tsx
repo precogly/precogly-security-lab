@@ -17,7 +17,8 @@ import { hasFix, type Sort, type SortKey } from "@/lib/findings";
 import { cn } from "@/lib/utils";
 import { SeverityBadge } from "./SeverityBadge";
 
-type Row = Finding & Partial<Pick<RunFinding, "isNew" | "firstSeen">>;
+/** A finding, with the tool that reported it when a table spans several. */
+export type Row = Finding & Partial<Pick<RunFinding, "isNew" | "firstSeen">> & { tool?: string };
 
 function FixCell({ finding }: { finding: Row }) {
   if (finding.fixedVersion) {
@@ -71,12 +72,14 @@ export function FindingsTable({
   empty,
   sort,
   onSort,
+  showTool = false,
 }: {
   findings: Row[];
   onSelect: (f: Row) => void;
   empty: string;
   sort?: Sort;
   onSort?: (s: Sort) => void;
+  showTool?: boolean;
 }) {
   if (findings.length === 0) {
     return <div className="p-12 text-center text-sm text-muted-foreground">{empty}</div>;
@@ -88,6 +91,7 @@ export function FindingsTable({
       <TableHeader>
         <TableRow>
           <SortHead label="Severity" sortKey="severity" className="w-28" {...head} />
+          {showTool && <TableHead className="w-36">Tool</TableHead>}
           <SortHead label="Vulnerability" sortKey="vulnerability" {...head} />
           <SortHead label="Package" sortKey="package" className="w-56" {...head} />
           <TableHead className="w-40">Installed</TableHead>
@@ -99,7 +103,7 @@ export function FindingsTable({
       <TableBody>
         {findings.map((f) => (
           <TableRow
-            key={`${f.vulnerability}:${f.purl}`}
+            key={`${f.tool ?? ""}:${f.vulnerability}:${f.purl}`}
             className="cursor-pointer"
             tabIndex={0}
             onClick={() => onSelect(f)}
@@ -113,6 +117,7 @@ export function FindingsTable({
             <TableCell>
               <SeverityBadge severity={f.severity} />
             </TableCell>
+            {showTool && <TableCell className="truncate text-xs text-muted-foreground">{f.tool}</TableCell>}
             <TableCell className="overflow-hidden">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-sm">{f.vulnerability}</span>

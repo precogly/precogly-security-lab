@@ -1,13 +1,15 @@
-// One code job's run (Semgrep, trivy-config): counts, filters and the code
-// findings table, with each finding's detail in a drawer.
+// A section's code findings (Semgrep, Trivy's config checks): counts, filters
+// and one table across the chosen tools' runs, with each finding's detail in a
+// drawer. Each tool's run is compared with that tool's previous run.
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, Search } from "lucide-react";
-import type { RunCodeFindings, Scan, Severity } from "../../shared/types.ts";
+import type { RunCodeFinding, RunCodeFindings, Scan, Severity } from "../../shared/types.ts";
 import { CodeDetailDrawer } from "@/components/CodeDetailDrawer";
 import { CodeFindingsTable, type CodeRow } from "@/components/CodeFindingsTable";
 import { Comparison } from "@/components/RunHeader";
 import { SummaryTiles } from "@/components/SummaryTiles";
+import { TopTen } from "@/components/charts/TopTen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { download, getJson } from "@/lib/api";
@@ -22,35 +24,71 @@ import {
 } from "@/lib/code";
 import { countBySeverity } from "@/lib/findings";
 
-export function CodeRun({ scan, onError }: { scan: Scan; onError: (e: string) => void }) {
-  const [run, setRun] = useState<RunCodeFindings | null>(null);
+interface Loaded {
+  findings: (RunCodeFinding & { tool: string })[];
+  gone: CodeRow[];
+  /** One entry per scan: the run each was compared with. */
+  previous: (string | null)[];
+}
+
+export function CodeRun({
+  scans,
+  titleOf,
+  onError,
+}: {
+  scans: Scan[];
+  titleOf: (job: string) => string;
+  onError: (e: string) => void;
+}) {
+  const [run, setRun] = useState<Loaded | null>(null);
   const [selected, setSelected] = useState<CodeRow | null>(null);
   const [filters, setFilters] = useState<CodeFilters>(NO_CODE_FILTERS);
   const [sort, setSort] = useState<CodeSort>({ key: "severity", descending: false });
   const [showGone, setShowGone] = useState(false);
+  const [rank, setRank] = useState<"cwe" | "owasp">("cwe");
+  const several = scans.length > 1;
 
   useEffect(() => {
     setRun(null);
     setShowGone(false);
     setFilters((f) => ({ ...f, onlyNew: false }));
-    const path = `/api/scans/${encodeURIComponent(scan.runId)}/${encodeURIComponent(scan.job)}/code-findings`;
-    // A slow response for a run no longer selected must not replace the
-    // current run's findings.
+    // A slow response for a selection no longer shown must not replace it.
     let stale = false;
-    getJson<RunCodeFindings>(path).then(
-      (r) => stale || setRun(r),
+    Promise.all(
+      scans.map((s) =>
+        getJson<RunCodeFindings>(
+          `/api/scans/${encodeURIComponent(s.runId)}/${encodeURIComponent(s.job)}/code-findings`,
+        ).then((r) => ({ r, tool: titleOf(s.job) })),
+      ),
+    ).then(
+      (all) =>
+        stale ||
+        setRun({
+          findings: all.flatMap(({ r, tool }) => r.findings.map((f) => ({ ...f, tool }))),
+          gone: all.flatMap(({ r, tool }) => r.gone.map((f) => ({ ...f, tool }))),
+          previous: all.map(({ r }) => r.previousRunId),
+        }),
       (e) => stale || onError(String(e)),
     );
     return () => {
       stale = true;
     };
-  }, [scan, onError]);
+  }, [scans, titleOf, onError]);
 
   const all = useMemo(() => run?.findings ?? [], [run]);
   // The tiles count what the other filters leave, so a tile says how many rows
   // clicking it would show.
   const bySeverity = useMemo(() => countBySeverity(filterCodeExceptSeverity(all, filters)), [all, filters]);
   const shown = useMemo(() => sortCode(applyCodeFilters(all, filters), sort), [all, filters, sort]);
+  const compared = run !== null && run.previous.some((p) => p !== null);
+
+  // The weaknesses behind the most findings. A finding with two CWEs counts
+  // under both, so the bars can add up to more than the findings.
+  const topWeaknesses = useMemo(() => {
+    const by = new Map<string, number>();
+    for (const f of all) for (const w of rank === "cwe" ? f.cwe : f.owasp) by.set(w, (by.get(w) ?? 0) + 1);
+    return [...by].map(([w, n]) => ({ label: w, parts: [n] }));
+  }, [all, rank]);
 
   const toggleSeverity = (s: Severity) =>
     setFilters((f) => {
@@ -61,18 +99,37 @@ export function CodeRun({ scan, onError }: { scan: Scan; onError: (e: string) =>
 
   return (
     <>
-      <Comparison previousRunId={run ? run.previousRunId : undefined} />
+      <Comparison previous={run?.previous} />
       <SummaryTiles
         bySeverity={bySeverity}
         severities={filters.severities}
         onSeverity={toggleSeverity}
-        newCount={run?.previousRunId ? all.filter((f) => f.isNew).length : null}
+        newCount={compared ? all.filter((f) => f.isNew).length : null}
         newOnly={filters.onlyNew}
         onNew={() => setFilters((f) => ({ ...f, onlyNew: !f.onlyNew }))}
-        goneCount={run?.previousRunId ? run.gone.length : null}
+        goneCount={compared ? run.gone.length : null}
         showGone={showGone}
         onGone={() => setShowGone((g) => !g)}
       />
+
+      {run && (
+        <div className="mt-4">
+          <TopTen
+            title={rank === "cwe" ? "Weaknesses (CWE) with the most findings" : "OWASP categories with the most findings"}
+            series={["Findings"]}
+            rows={topWeaknesses}
+            action={
+              <button
+                type="button"
+                className="ml-auto text-xs text-primary hover:underline"
+                onClick={() => setRank((r) => (r === "cwe" ? "owasp" : "cwe"))}
+              >
+                By {rank === "cwe" ? "OWASP category" : "CWE"}
+              </button>
+            }
+          />
+        </div>
+      )}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <div className="relative ml-auto w-72">
@@ -88,7 +145,7 @@ export function CodeRun({ scan, onError }: { scan: Scan; onError: (e: string) =>
           variant="outline"
           size="sm"
           disabled={shown.length === 0}
-          onClick={() => download(`${scan.runId}-${scan.job}.csv`, codeToCsv(shown))}
+          onClick={() => download(`${scans.map((s) => s.job).join("+")}.csv`, codeToCsv(shown))}
         >
           <Download /> CSV
         </Button>
@@ -98,7 +155,12 @@ export function CodeRun({ scan, onError }: { scan: Scan; onError: (e: string) =>
         {!run ? (
           <p className="p-6 text-sm text-muted-foreground">Loading…</p>
         ) : showGone ? (
-          <CodeFindingsTable findings={run.gone} onSelect={setSelected} empty="Nothing from the previous run is gone." />
+          <CodeFindingsTable
+            findings={run.gone}
+            onSelect={setSelected}
+            empty="Nothing from the previous run is gone."
+            showTool={several}
+          />
         ) : (
           <CodeFindingsTable
             findings={shown}
@@ -106,6 +168,7 @@ export function CodeRun({ scan, onError }: { scan: Scan; onError: (e: string) =>
             empty={all.length === 0 ? "This run found nothing." : "No findings match these filters."}
             sort={sort}
             onSort={setSort}
+            showTool={several}
           />
         )}
       </div>
@@ -114,7 +177,11 @@ export function CodeRun({ scan, onError }: { scan: Scan; onError: (e: string) =>
           {shown.length} of {all.length} findings
         </p>
       )}
-      <CodeDetailDrawer finding={selected} precoglySha={scan.precoglySha} onClose={() => setSelected(null)} />
+      <CodeDetailDrawer
+        finding={selected}
+        precoglySha={scans.find((s) => titleOf(s.job) === selected?.tool)?.precoglySha ?? scans[0]!.precoglySha}
+        onClose={() => setSelected(null)}
+      />
     </>
   );
 }

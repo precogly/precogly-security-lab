@@ -836,7 +836,7 @@ is in `app/`.
    under a thousand rows, so the API sends them all and the browser filters.
    References render as links only for http and https, since they come from
    scanner reports.
-7. **Charts,** above the table, for the tools the chips select. Chosen from a
+7. **Charts,** above the table. Chosen from a
    survey of GitHub's security overview, GitLab's security dashboard,
    Dependency-Track, DefectDojo, Snyk, SonarQube, Semgrep's platform and
    SecObserve (their docs, 2026-12-06). Four ideas recur across them: open
@@ -845,14 +845,17 @@ is in `app/`.
    store holds:
    1. **New and gone per run,** bars above and below a zero line, as GitHub's
       alert activity graph shows new and closed. It answers "did this run make
-      things better", and works from a tool's second run.
+      things better", and works from a tool's second run. It shows once a chip
+      picks one tool, because runs belong to a tool and a column is a run.
    2. **Open findings by severity per run,** stacked bars. The x axis is the run,
       not the date, as SonarQube's activity graph puts one point per analysis:
       with two to five irregular runs per tool (2026-12-06), a date axis would
-      imply findings between runs that were never measured.
+      imply findings between runs that were never measured. It shows beside the
+      chart above. Clicking a column in either opens that run.
    3. **Top ten by weakness,** horizontal bars: CWE and OWASP category for code,
       and for packages the packages with the most findings, split by whether a
-      fix exists. It says where a fix removes the most, from a single run.
+      fix exists. It says where a fix removes the most, from a single run, so
+      it ranks what the table shows: one tool's run or the whole section's.
 
    Left out: age of open findings, which first-seen dates only measure to the
    nearest run, so it waits for scheduled runs; mean time to remediate and net

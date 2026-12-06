@@ -39,7 +39,7 @@ export function inScope(f: RunFinding, scope: Scope): boolean {
 }
 
 /** Everything but the severity filter, so the tiles can count each severity. */
-export function filterExceptSeverity(findings: RunFinding[], filters: Filters): RunFinding[] {
+export function filterExceptSeverity<F extends RunFinding>(findings: F[], filters: Filters): F[] {
   const needle = filters.search.trim().toLowerCase();
   return findings.filter(
     (f) =>
@@ -53,7 +53,7 @@ export function filterExceptSeverity(findings: RunFinding[], filters: Filters): 
   );
 }
 
-export function applyFilters(findings: RunFinding[], filters: Filters): RunFinding[] {
+export function applyFilters<F extends RunFinding>(findings: F[], filters: Filters): F[] {
   const rest = filterExceptSeverity(findings, filters);
   return filters.severities.size === 0 ? rest : rest.filter((f) => filters.severities.has(f.severity));
 }
@@ -89,7 +89,7 @@ const MISSING: Partial<Record<SortKey, (f: RunFinding) => boolean>> = {
   cvss: (f) => f.cvssScore === null,
 };
 
-export function sortFindings(findings: RunFinding[], sort: Sort): RunFinding[] {
+export function sortFindings<F extends RunFinding>(findings: F[], sort: Sort): F[] {
   const primary = COMPARE[sort.key];
   const missing = MISSING[sort.key] ?? (() => false);
   const sign = sort.descending ? -1 : 1;

@@ -106,19 +106,23 @@ export function RunHeader({
 }
 
 /**
- * Which run this one is compared with. `undefined` while the run loads; null
- * for the first run of a job.
+ * Says which earlier run each shown run's new and gone are measured against.
+ * `previous` has one entry per tool: null for a tool's first run, and the
+ * whole list `undefined` while the runs load.
  */
-export function Comparison({ previousRunId }: { previousRunId: string | null | undefined }) {
-  if (previousRunId === undefined) return null;
+export function Comparison({ previous }: { previous: (string | null)[] | undefined }) {
+  // With several tools, the section's note already says new and gone are per
+  // tool.
+  if (previous === undefined || previous.length > 1) return null;
+  const compared = previous.filter((p): p is string => p !== null);
   return (
-    <p className="-mt-3 mb-4 text-xs text-muted-foreground">
-      {previousRunId ? (
+    <p className="mb-4 text-xs text-muted-foreground">
+      {compared[0] ? (
         <>
-          New and gone are against run <span className="font-mono">{previousRunId}</span>
+          New and gone are against run <span className="font-mono">{compared[0]}</span>
         </>
       ) : (
-        "First run of this job: nothing to compare with"
+        "First run of this tool: nothing to compare with"
       )}
     </p>
   );
