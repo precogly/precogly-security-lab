@@ -1,51 +1,55 @@
-"""The findings store: Postgres on the findings box, written to with psql.
+"""The findings store: Postgres on the findings box, written to with psycopg.
 
 One job's report becomes one `scan` row and one of: a `finding` row per
 (vulnerability, package), a `code_finding` row per rule matched in Precogly's
 repository, or an `app_finding` row per alert raised against the running
-Precogly. They go in a single transaction: the store holds a
-report whole or not at all. The tables are created by the findings box's first boot
+Precogly. They go in a single transaction: the store holds a report whole or
+not at all. The tables are created by the findings box's first boot
 (terraform/findings-schema.sql); this module only inserts.
 
-The rows travel as `COPY ... FROM STDIN` in CSV rather than as INSERT
-statements, so nothing from a scanner's report is ever parsed as SQL. Every
-non-null field is quoted, which also keeps a value of `\\.` from ending the
-data early: PostgreSQL treats a quoted `\\.` as data.
+The rows travel as `COPY ... FROM STDIN` rather than as INSERT statements, so
+nothing from a scanner's report is ever parsed as SQL. psycopg writes each value
+in COPY's format itself: `None` as NULL, a list as an array, and a backslash or
+tab inside a value escaped.
+
+A run writes through a Store (docs/design.md, "The findings store", item 5):
+PostgresStore for a real run, DryRunStore for `--dry-run`, and a recording one
+in the run tests.
 """
 
 from __future__ import annotations
 
-import csv
-import io
 import json
-from collections.abc import Sequence
+import sys
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any, Protocol, TextIO
+
+import psycopg
+from psycopg import sql
 
 from lab.app_finding import AppFinding
 from lab.code import CodeFinding
-from lab.command import Command, CommandRunner, Effect, aws
+from lab.command import CommandRunner, aws
 from lab.trivy import Finding
-
-# The client runs from the server's image, so psql and the server share a
-# version and the scanner box needs nothing installed. Keep this in step with
-# the image in terraform/findings-user-data.sh.tftpl.
-PSQL_IMAGE = "postgres:18.7"
 
 SECRET = f"{aws.PROJECT}/findings-db"
 
-_SCAN_COLUMNS = "run_id, job, precogly_sha, tool, started, finished"
+_SCAN_COLUMNS = ("run_id", "job", "precogly_sha", "tool", "started", "finished")
 _FINDING_COLUMNS = (
-    "run_id, job, vulnerability, purl, package, version, severity, severity_source, "
-    "status, fixed_version, title, description, cvss_score, cvss_vector, "
-    "cvss_source, cwe, published, primary_url, refs, origin"
+    *("run_id", "job", "vulnerability", "purl", "package", "version", "severity"),
+    *("severity_source", "status", "fixed_version", "title", "description"),
+    *("cvss_score", "cvss_vector", "cvss_source", "cwe", "published", "primary_url"),
+    *("refs", "origin"),
 )
 _CODE_COLUMNS = (
-    "run_id, job, key, rule, path, start_line, end_line, severity, message, "
-    "title, code, cwe, owasp, refs"
+    *("run_id", "job", "key", "rule", "path", "start_line", "end_line", "severity"),
+    *("message", "title", "code", "cwe", "owasp", "refs"),
 )
 _APP_COLUMNS = (
-    "run_id, job, key, rule, title, severity, confidence, description, solution, "
-    "other_info, urls, param, evidence, cwe, refs"
+    *("run_id", "job", "key", "rule", "title", "severity", "confidence"),
+    *("description", "solution", "other_info", "urls", "param", "evidence", "cwe"),
+    "refs",
 )
 
 
@@ -70,6 +74,23 @@ class Scan:
     finished: str
 
 
+@dataclass(frozen=True)
+class Upload:
+    """One job's report as the store takes it: its scan, and its findings as
+    rows of one table, each row's values in `columns` order."""
+
+    scan: Scan
+    table: str
+    columns: tuple[str, ...]
+    rows: list[tuple[object, ...]]
+
+
+class Store(Protocol):
+    def save(self, upload: Upload) -> None:
+        """Store `upload` whole, or raise and store none of it."""
+        ...
+
+
 def connection(runner: CommandRunner, region: str) -> Connection:
     doc = json.loads(aws.secret(runner, SECRET, region))
     return Connection(
@@ -81,104 +102,73 @@ def connection(runner: CommandRunner, region: str) -> Connection:
     )
 
 
-def script(scan: Scan, findings: Sequence[Finding]) -> str:
-    """The psql input that stores one scan and its package findings."""
-    out = _scan(scan)
-    out.write(f"COPY finding ({_FINDING_COLUMNS}) FROM STDIN WITH (FORMAT csv);\n")
-    _rows(
-        out,
-        [
-            (
-                scan.run_id,
-                scan.job,
-                f.vulnerability,
-                f.purl,
-                f.package,
-                f.version,
-                f.severity,
-                f.severity_source,
-                f.status,
-                f.fixed_version,
-                f.title,
-                f.description,
-                str(f.cvss.score) if f.cvss else None,
-                f.cvss.vector if f.cvss else None,
-                f.cvss.source if f.cvss else None,
-                _array(f.cwe),
-                f.published,
-                f.primary_url,
-                _array(f.refs),
-                f.origin,
-            )
-            for f in findings
-        ],
+def connect(
+    runner: CommandRunner, region: str, application_name: str, **options: Any
+) -> psycopg.Connection[Any]:
+    """Connect to the store as lab_writer, with the secret Terraform wrote.
+
+    sslmode=require encrypts without checking the certificate, which the box
+    generates for itself at first boot. `options` go to psycopg.connect.
+    """
+    secret = connection(runner, region)
+    return psycopg.connect(
+        host=secret.host,
+        port=secret.port,
+        dbname=secret.dbname,
+        user=secret.username,
+        password=secret.password,
+        sslmode="require",
+        connect_timeout=10,
+        application_name=application_name,
+        **options,
     )
-    return out.getvalue()
 
 
-def code_script(scan: Scan, findings: Sequence[CodeFinding]) -> str:
-    """The psql input that stores one scan and its code findings."""
-    out = _scan(scan)
-    out.write(f"COPY code_finding ({_CODE_COLUMNS}) FROM STDIN WITH (FORMAT csv);\n")
-    _rows(
-        out,
-        [
-            (
-                scan.run_id,
-                scan.job,
-                f.key,
-                f.rule,
-                f.path,
-                None if f.start_line is None else str(f.start_line),
-                None if f.end_line is None else str(f.end_line),
-                f.severity,
-                f.message,
-                f.title,
-                f.code,
-                _array(f.cwe),
-                _array(f.owasp),
-                _array(f.refs),
-            )
-            for f in findings
-        ],
+class PostgresStore(Store):
+    """Writes each upload in its own transaction, on a connection of its own:
+    a run uploads once per job, minutes apart, so a held connection would only
+    sit idle between jobs."""
+
+    def __init__(self, connect: Callable[[], psycopg.Connection[Any]]) -> None:
+        self._connect = connect
+
+    def save(self, upload: Upload) -> None:
+        # Leaving the block commits, or rolls back if anything raised.
+        with self._connect() as conn, conn.cursor() as cur:
+            _copy(cur, "scan", _SCAN_COLUMNS, [_scan_row(upload.scan)])
+            _copy(cur, upload.table, upload.columns, upload.rows)
+
+
+class DryRunStore(Store):
+    """Prints what it would store, and connects to nothing."""
+
+    def __init__(self, out: TextIO = sys.stdout) -> None:
+        self._out = out
+
+    def save(self, upload: Upload) -> None:
+        print(
+            f"would store: scan {upload.scan.run_id}/{upload.scan.job}, "
+            f"and {len(upload.rows)} rows in {upload.table}",
+            file=self._out,
+        )
+
+
+def _copy(
+    cur: psycopg.Cursor[Any],
+    table: str,
+    columns: tuple[str, ...],
+    rows: Sequence[tuple[object, ...]],
+) -> None:
+    statement = sql.SQL("COPY {} ({}) FROM STDIN").format(
+        sql.Identifier(table), sql.SQL(", ").join(map(sql.Identifier, columns))
     )
-    return out.getvalue()
+    with cur.copy(statement) as copy:
+        for row in rows:
+            copy.write_row(row)
 
 
-def app_script(scan: Scan, findings: Sequence[AppFinding]) -> str:
-    """The psql input that stores one scan and its app findings."""
-    out = _scan(scan)
-    out.write(f"COPY app_finding ({_APP_COLUMNS}) FROM STDIN WITH (FORMAT csv);\n")
-    _rows(
-        out,
-        [
-            (
-                scan.run_id,
-                scan.job,
-                f.key,
-                f.rule,
-                f.title,
-                f.severity,
-                f.confidence,
-                f.description,
-                f.solution,
-                f.other_info,
-                _array(f.urls),
-                f.param,
-                f.evidence,
-                _array(f.cwe),
-                _array(f.refs),
-            )
-            for f in findings
-        ],
-    )
-    return out.getvalue()
-
-
-def _scan(scan: Scan) -> io.StringIO:
-    out = io.StringIO()
-    out.write(f"COPY scan ({_SCAN_COLUMNS}) FROM STDIN WITH (FORMAT csv);\n")
-    row = (
+def _scan_row(scan: Scan) -> tuple[object, ...]:
+    return (
         scan.run_id,
         scan.job,
         scan.precogly_sha,
@@ -186,43 +176,83 @@ def _scan(scan: Scan) -> io.StringIO:
         scan.started,
         scan.finished,
     )
-    _rows(out, [row])
-    return out
 
 
-def _array(values: Sequence[str]) -> str:
-    """A Postgres text[] literal. Each element is double-quoted with `\\` and
-    `"` escaped, so commas, braces and the word NULL stay text."""
-    quoted = (v.replace("\\", "\\\\").replace('"', '\\"') for v in values)
-    return "{" + ",".join(f'"{v}"' for v in quoted) + "}"
-
-
-def _rows(out: io.StringIO, rows: list[tuple[str | None, ...]]) -> None:
-    # QUOTE_NOTNULL writes None unquoted and empty, which COPY's CSV format
-    # reads as NULL; every other field is quoted.
-    csv.writer(out, quoting=csv.QUOTE_NOTNULL, lineterminator="\n").writerows(rows)
-    out.write("\\.\n")
-
-
-def upload(conn: Connection, sql: str) -> Command:
-    # sslmode=require encrypts without checking the certificate, which the
-    # box generates for itself at first boot. The password reaches psql
-    # through PGPASSWORD, passed by name to the container, so it is on no
-    # command line.
-    dsn = (
-        f"host={conn.host} port={conn.port} dbname={conn.dbname} "
-        f"user={conn.username} sslmode=require"
-    )
-    return Command(
+def package_upload(scan: Scan, findings: Sequence[Finding]) -> Upload:
+    """One scan and its package findings."""
+    # Lists, not tuples: psycopg writes a list as an array.
+    rows: list[tuple[object, ...]] = [
         (
-            *("docker", "run", "--rm", "-i", "--env", "PGPASSWORD", PSQL_IMAGE),
-            *("psql", dsn, "--no-psqlrc", "--quiet", "--single-transaction"),
-            *("--set", "ON_ERROR_STOP=1", "--file", "-"),
-        ),
-        Effect.WRITE,
-        env={"PGPASSWORD": conn.password},
-        secret=frozenset({"PGPASSWORD"}),
-        stdin=sql,
-        # Arbitrary: the first upload on a box pulls the image, 169 MB.
-        timeout=300,
-    )
+            scan.run_id,
+            scan.job,
+            f.vulnerability,
+            f.purl,
+            f.package,
+            f.version,
+            f.severity,
+            f.severity_source,
+            f.status,
+            f.fixed_version,
+            f.title,
+            f.description,
+            f.cvss.score if f.cvss else None,
+            f.cvss.vector if f.cvss else None,
+            f.cvss.source if f.cvss else None,
+            list(f.cwe),
+            f.published,
+            f.primary_url,
+            list(f.refs),
+            f.origin,
+        )
+        for f in findings
+    ]
+    return Upload(scan, "finding", _FINDING_COLUMNS, rows)
+
+
+def code_upload(scan: Scan, findings: Sequence[CodeFinding]) -> Upload:
+    """One scan and its code findings."""
+    rows: list[tuple[object, ...]] = [
+        (
+            scan.run_id,
+            scan.job,
+            f.key,
+            f.rule,
+            f.path,
+            f.start_line,
+            f.end_line,
+            f.severity,
+            f.message,
+            f.title,
+            f.code,
+            list(f.cwe),
+            list(f.owasp),
+            list(f.refs),
+        )
+        for f in findings
+    ]
+    return Upload(scan, "code_finding", _CODE_COLUMNS, rows)
+
+
+def app_upload(scan: Scan, findings: Sequence[AppFinding]) -> Upload:
+    """One scan and its app findings."""
+    rows: list[tuple[object, ...]] = [
+        (
+            scan.run_id,
+            scan.job,
+            f.key,
+            f.rule,
+            f.title,
+            f.severity,
+            f.confidence,
+            f.description,
+            f.solution,
+            f.other_info,
+            list(f.urls),
+            f.param,
+            f.evidence,
+            list(f.cwe),
+            list(f.refs),
+        )
+        for f in findings
+    ]
+    return Upload(scan, "app_finding", _APP_COLUMNS, rows)

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
 
+import psycopg
 import pytest
 from fake import FakeRunner
 
@@ -19,6 +20,7 @@ from lab import semgrep_rules
 from lab.command import Command, DryRunRunner, Effect, Result
 from lab.job import Findings, Input, load_job
 from lab.run import Status, Stopped, execute, run_id, stop_on_sigterm
+from lab.store import Store, Upload
 from lab.target import load_target
 
 SHA = "94dd831e710fe11d7f344d0cddee3003c8819f2f"
@@ -241,80 +243,104 @@ def test_the_first_sigterm_stops_and_the_next_is_ignored() -> None:
 FIXTURE = Path(__file__).parent / "fixtures" / "trivy-backend.json"
 SEMGREP_FIXTURE = Path(__file__).parent / "fixtures" / "semgrep.sarif"
 ZAP_FIXTURE = Path(__file__).parent / "fixtures" / "zap-baseline.json"
-DB_SECRET = json.dumps(
-    {
-        "host": "10.0.0.10",
-        "port": 5432,
-        "dbname": "findings",
-        "username": "lab_writer",
-        "password": "s3cret",
-    }
-)
 
 
-def store_box(*, upload_exit: int) -> FakeRunner:
+class RecordingStore(Store):
+    """Keeps each upload, so a test reads the rows a run would store."""
+
+    def __init__(self) -> None:
+        self.uploads: list[Upload] = []
+
+    def save(self, upload: Upload) -> None:
+        self.uploads.append(upload)
+
+
+class RefusingStore(Store):
+    def save(self, upload: Upload) -> None:
+        raise psycopg.OperationalError("connection refused")
+
+
+def report_box(report: Path) -> FakeRunner:
     box = lab_box()
-    box.on("cat", stdout=FIXTURE.read_text())
-    box.on("aws", "secretsmanager", stdout=DB_SECRET)
-    # The job's container exits 0; the psql container exits `upload_exit`.
-    box.on("docker", "run", "--rm", "-i", returncode=upload_exit)
+    box.on("cat", stdout=report.read_text())
     return box
 
 
 def test_a_stored_report_counts_its_findings(tmp_path: Path) -> None:
     job = replace(ZAP, findings=Findings.TRIVY)
-    box = store_box(upload_exit=0)
-    _, (outcome,) = execute([job], TARGET, box, now=NOW, root=tmp_path)
+    found = RecordingStore()
+    _, (outcome,) = execute(
+        [job], TARGET, report_box(FIXTURE), now=NOW, root=tmp_path, findings_store=found
+    )
 
     assert outcome.status is Status.OK
     assert outcome.stored == 9
-    (upload,) = [c for c in box.commands if "psql" in c.argv]
-    # One finding row per package the CVE affects. The ID alone also appears in
-    # each row's title and reference URLs.
-    assert upload.stdin is not None
-    assert upload.stdin.count('"CVE-2025-69720","pkg:') == 4
-    assert "s3cret" not in upload.display()
+    (upload,) = found.uploads
+    assert upload.table == "finding"
+    assert upload.scan.job == job.name
+    # One finding row per package the CVE affects.
+    vulnerability = upload.columns.index("vulnerability")
+    assert [r[vulnerability] for r in upload.rows].count("CVE-2025-69720") == 4
 
 
 def test_a_semgrep_report_is_stored_as_code_findings(tmp_path: Path) -> None:
     job = replace(ZAP, findings=Findings.SEMGREP)
-    box = store_box(upload_exit=0)
-    box.on("cat", stdout=SEMGREP_FIXTURE.read_text())
-    _, (outcome,) = execute([job], TARGET, box, now=NOW, root=tmp_path)
+    found = RecordingStore()
+    _, (outcome,) = execute(
+        [job],
+        TARGET,
+        report_box(SEMGREP_FIXTURE),
+        now=NOW,
+        root=tmp_path,
+        findings_store=found,
+    )
 
     assert outcome.status is Status.OK
     assert outcome.stored == 4
-    (upload,) = [c for c in box.commands if "psql" in c.argv]
-    assert upload.stdin is not None
-    assert "COPY code_finding (" in upload.stdin
-    assert "COPY finding (" not in upload.stdin
+    (upload,) = found.uploads
+    assert upload.table == "code_finding"
 
 
 def test_a_zap_report_is_stored_as_app_findings(tmp_path: Path) -> None:
     job = replace(ZAP, findings=Findings.ZAP)
-    box = store_box(upload_exit=0)
-    box.on("cat", stdout=ZAP_FIXTURE.read_text())
-    _, (outcome,) = execute([job], TARGET, box, now=NOW, root=tmp_path)
+    found = RecordingStore()
+    _, (outcome,) = execute(
+        [job],
+        TARGET,
+        report_box(ZAP_FIXTURE),
+        now=NOW,
+        root=tmp_path,
+        findings_store=found,
+    )
 
     assert outcome.status is Status.OK
     assert outcome.stored == 15
-    (upload,) = [c for c in box.commands if "psql" in c.argv]
-    assert upload.stdin is not None
-    assert "COPY app_finding (" in upload.stdin
+    (upload,) = found.uploads
+    assert upload.table == "app_finding"
 
 
 def test_a_run_of_the_pinned_rules_links_each_rules_file(tmp_path: Path) -> None:
     rules = tmp_path / "semgrep-rules" / semgrep_rules.pinned().commit / "rules"
     rules.mkdir(parents=True)
     job = replace(ZAP, findings=Findings.SEMGREP, inputs=frozenset({Input.RULES}))
-    box = store_box(upload_exit=0)
-    box.on("cat", stdout=SEMGREP_FIXTURE.read_text())
-    execute([job], TARGET, box, now=NOW, root=tmp_path)
+    found = RecordingStore()
+    execute(
+        [job],
+        TARGET,
+        report_box(SEMGREP_FIXTURE),
+        now=NOW,
+        root=tmp_path,
+        findings_store=found,
+    )
 
-    (upload,) = [c for c in box.commands if "psql" in c.argv]
-    assert upload.stdin is not None
-    assert "semgrep-rules/blob/" in upload.stdin
-    assert "dockerfile/security/missing-user.yaml" in upload.stdin
+    (upload,) = found.uploads
+    refs = upload.columns.index("refs")
+    links = [link for row in upload.rows for link in row[refs]]  # type: ignore[attr-defined]
+    assert any(
+        "semgrep-rules/blob/" in link
+        and "dockerfile/security/missing-user.yaml" in link
+        for link in links
+    )
 
 
 def test_a_failed_upload_is_not_ok(tmp_path: Path) -> None:
@@ -322,7 +348,12 @@ def test_a_failed_upload_is_not_ok(tmp_path: Path) -> None:
     # hide that the run's findings are missing from the store.
     job = replace(ZAP, findings=Findings.TRIVY)
     _, (outcome,) = execute(
-        [job], TARGET, store_box(upload_exit=2), now=NOW, root=tmp_path
+        [job],
+        TARGET,
+        report_box(FIXTURE),
+        now=NOW,
+        root=tmp_path,
+        findings_store=RefusingStore(),
     )
 
     assert outcome.status is Status.NOT_STORED

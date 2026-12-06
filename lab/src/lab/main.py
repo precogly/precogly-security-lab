@@ -14,7 +14,7 @@ from typing import Annotated
 import typer
 from rich.console import Console
 
-from lab import remote, worker
+from lab import remote, store, worker
 from lab.command import (
     CommandError,
     CommandRunner,
@@ -147,10 +147,22 @@ def run(
         selected = _select(load_jobs(_definitions("jobs")), names or [], everything)
         target = load_target(_definitions("targets") / f"{TARGET}.toml")
         runner: CommandRunner = LiveRunner()
+        findings_store: store.Store
         if dry_run:
             runner = DryRunRunner(runner)
+            findings_store = store.DryRunStore()
+        else:
+            live = runner
+            findings_store = store.PostgresStore(
+                lambda: store.connect(live, REGION, "lab run")
+            )
         rid, outcomes = execute(
-            selected, target, runner, now=now, on_event=log or (lambda _: None)
+            selected,
+            target,
+            runner,
+            now=now,
+            on_event=log or (lambda _: None),
+            findings_store=findings_store,
         )
     except Stopped:
         # Stopped between jobs leaves no last event; after run_finished, a

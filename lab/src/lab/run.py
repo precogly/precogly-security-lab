@@ -12,6 +12,8 @@ from enum import StrEnum
 from importlib.resources import files
 from pathlib import Path
 
+import psycopg
+
 import lab
 from lab import inputs, sarif, semgrep_rules, store, trivy, zap
 from lab.command import (
@@ -144,13 +146,16 @@ def execute(
     root: Path = ROOT,
     region: str = REGION,
     on_event: Callable[[Event], None] = lambda _: None,
+    findings_store: store.Store | None = None,
 ) -> tuple[str, list[Outcome]]:
     """Run each job and check it left a non-empty report. Returns the run ID
     and one outcome per job.
 
-    Through DryRunRunner this prints every change it would make, having read
-    the real target address and SHA. `on_event` is told of the run and of each
-    job as it starts and ends; see `lab.events`.
+    A job with a parser stores its findings in `findings_store`, which a run of
+    such a job must be given. Through DryRunRunner and DryRunStore this prints
+    every change it would make, having read the real target address and SHA.
+    `on_event` is told of the run and of each job as it starts and ends; see
+    `lab.events`.
     """
     address = dns.private_address(runner, target.host)
     sha = aws.precogly_sha(runner, region)
@@ -267,14 +272,23 @@ def execute(
                 text = fs.read_text(
                     runner, out_dir / job.report, assume=_EMPTY_REPORTS[job.findings]
                 )
-                sql, count = _store_input(runner, job, text, prepared, scan)
-                conn = store.connection(runner, region)
-                runner.run(store.upload(conn, sql))
-            except (CommandError, trivy.ReportError, sarif.SarifError) as err:
+                upload = _upload(runner, job, text, prepared, scan)
+                if findings_store is None:
+                    raise AssertionError(
+                        f"{job.name} stores findings; pass findings_store"
+                    )
+                findings_store.save(upload)
+            except (
+                CommandError,
+                psycopg.Error,
+                trivy.ReportError,
+                sarif.SarifError,
+                zap.ReportError,
+            ) as err:
                 status = Status.NOT_STORED
                 error = f"report kept at {report_path}; not stored: {err}"
             else:
-                stored = count
+                stored = len(upload.rows)
 
         outcome = Outcome(
             job=job.name,
@@ -313,14 +327,14 @@ def execute(
     return rid, outcomes
 
 
-def _store_input(
+def _upload(
     runner: CommandRunner,
     job: Job,
     report: str,
     prepared: dict[Input, Path],
     scan: store.Scan,
-) -> tuple[str, int]:
-    """The psql input storing `report` with the job's parser, and its row count."""
+) -> store.Upload:
+    """`report` as rows for the store, read with the job's parser."""
     match job.findings:
         case Findings.TRIVY:
             base_layers = None
@@ -329,10 +343,10 @@ def _store_input(
                 listed = fs.read_text(runner, path, assume="[]")
                 base_layers = frozenset(json.loads(listed))
             findings = trivy.parse(report, base_layers)
-            return store.script(scan, findings), len(findings)
+            return store.package_upload(scan, findings)
         case Findings.TRIVY_CONFIG:
             code = trivy.parse_config(report)
-            return store.code_script(scan, code), len(code)
+            return store.code_upload(scan, code)
         case Findings.SEMGREP:
             code = sarif.parse(report)
             # A run of the pinned rules carries no link to a rule; the
@@ -345,9 +359,9 @@ def _store_input(
                     else f
                     for f in code
                 ]
-            return store.code_script(scan, code), len(code)
+            return store.code_upload(scan, code)
         case Findings.ZAP:
             app = zap.parse(report)
-            return store.app_script(scan, app), len(app)
+            return store.app_upload(scan, app)
         case None:
             raise AssertionError("called only for a job with a parser")
