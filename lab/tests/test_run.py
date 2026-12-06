@@ -23,7 +23,11 @@ from lab.target import load_target
 
 SHA = "94dd831e710fe11d7f344d0cddee3003c8819f2f"
 NOW = datetime(2026, 10, 17, 16, 30, tzinfo=UTC)
-ZAP = load_job(Path(str(files("lab") / "jobs" / "zap-baseline.toml")))
+# Without its parser, so these tests about running a job need no store; the
+# upload has its own tests below.
+ZAP = replace(
+    load_job(Path(str(files("lab") / "jobs" / "zap-baseline.toml"))), findings=None
+)
 TARGET = load_target(Path(str(files("lab") / "targets" / "pentest.toml")))
 
 
@@ -236,6 +240,7 @@ def test_the_first_sigterm_stops_and_the_next_is_ignored() -> None:
 
 FIXTURE = Path(__file__).parent / "fixtures" / "trivy-backend.json"
 SEMGREP_FIXTURE = Path(__file__).parent / "fixtures" / "semgrep.sarif"
+ZAP_FIXTURE = Path(__file__).parent / "fixtures" / "zap-baseline.json"
 DB_SECRET = json.dumps(
     {
         "host": "10.0.0.10",
@@ -283,6 +288,19 @@ def test_a_semgrep_report_is_stored_as_code_findings(tmp_path: Path) -> None:
     assert upload.stdin is not None
     assert "COPY code_finding (" in upload.stdin
     assert "COPY finding (" not in upload.stdin
+
+
+def test_a_zap_report_is_stored_as_app_findings(tmp_path: Path) -> None:
+    job = replace(ZAP, findings=Findings.ZAP)
+    box = store_box(upload_exit=0)
+    box.on("cat", stdout=ZAP_FIXTURE.read_text())
+    _, (outcome,) = execute([job], TARGET, box, now=NOW, root=tmp_path)
+
+    assert outcome.status is Status.OK
+    assert outcome.stored == 15
+    (upload,) = [c for c in box.commands if "psql" in c.argv]
+    assert upload.stdin is not None
+    assert "COPY app_finding (" in upload.stdin
 
 
 def test_a_run_of_the_pinned_rules_links_each_rules_file(tmp_path: Path) -> None:

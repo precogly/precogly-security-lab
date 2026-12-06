@@ -13,7 +13,7 @@ from importlib.resources import files
 from pathlib import Path
 
 import lab
-from lab import inputs, sarif, semgrep_rules, store, trivy
+from lab import inputs, sarif, semgrep_rules, store, trivy, zap
 from lab.command import (
     CommandError,
     CommandRunner,
@@ -38,6 +38,7 @@ _EMPTY_REPORTS = {
     Findings.TRIVY: _EMPTY_TRIVY,
     Findings.TRIVY_CONFIG: _EMPTY_TRIVY,
     Findings.SEMGREP: '{"version": "2.1.0", "runs": [{"tool": {"driver": {}}}]}',
+    Findings.ZAP: '{"site": []}',
 }
 
 
@@ -345,5 +346,8 @@ def _store_input(
                     for f in code
                 ]
             return store.code_script(scan, code), len(code)
+        case Findings.ZAP:
+            app = zap.parse(report)
+            return store.app_script(scan, app), len(app)
         case None:
             raise AssertionError("called only for a job with a parser")

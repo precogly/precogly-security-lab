@@ -1,7 +1,8 @@
 // The store's rows as the API returns them (terraform/findings-schema.sql).
 
-// The finding table's CHECK constraint allows exactly these.
-export const SEVERITIES = ["critical", "high", "medium", "low", "unknown"] as const;
+// The finding tables' CHECK constraints allow exactly these, worst first. `info`
+// is ZAP's informational level; only app findings have it.
+export const SEVERITIES = ["critical", "high", "medium", "low", "info", "unknown"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
 /** One job of one run: a row of `scan`, with its finding count. */
@@ -16,9 +17,10 @@ export interface Scan {
   bySeverity: Record<Severity, number>;
   /**
    * Which table the job stores into: `finding` for packages, `code_finding` for
-   * rules matched in the repository.
+   * rules matched in the repository, `app_finding` for alerts raised against
+   * the running app.
    */
-  kind: "package" | "code";
+  kind: Kind;
 }
 
 /** trivy-db's statuses; null for rows stored before the store kept them. */
@@ -103,6 +105,45 @@ export interface RunCodeFindings {
   gone: CodeFinding[];
 }
 
+export type Kind = "package" | "code" | "app";
+
+/** One alert raised against the running Precogly: a row of `app_finding`. */
+export interface AppFinding {
+  /** The finding's identity across runs: ZAP's alertRef. */
+  key: string;
+  rule: string;
+  title: string;
+  severity: Severity;
+  confidence: "false positive" | "low" | "medium" | "high" | "confirmed" | null;
+  description: string | null;
+  solution: string | null;
+  otherInfo: string | null;
+  /** The pages the alert was raised on, without query or fragment. */
+  urls: string[];
+  /** One instance's parameter and evidence, as an example of the rest. */
+  param: string | null;
+  evidence: string | null;
+  cwe: string[];
+  refs: string[];
+}
+
+export interface RunAppFinding extends AppFinding {
+  /** Not in the previous run; null when there is no previous run. */
+  isNew: boolean | null;
+  firstSeen: string;
+  /**
+   * How many URLs raised it in the previous run, so a partial fix shows
+   * (`5 → 3 URLs`); null when it was not in the previous run.
+   */
+  previousUrlCount: number | null;
+}
+
+export interface RunAppFindings {
+  previousRunId: string | null;
+  findings: RunAppFinding[];
+  gone: AppFinding[];
+}
+
 /**
  * Which image layer added a vulnerable package: the base image's, or one of
  * Precogly's Dockerfile steps, split into OS packages and language packages
@@ -123,7 +164,7 @@ export function originOf(f: Finding): Origin {
 export interface LabJob {
   name: string;
   /** Null for a job whose report is not stored. */
-  stores: "package" | "code" | null;
+  stores: Kind | null;
   /** The job's label, from its definition. */
   title: string;
   section: Section;

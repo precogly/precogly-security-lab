@@ -743,6 +743,72 @@ What it costs:
 - Rewriting the matched lines in place (a reformat, a renamed variable) shows as
   one finding gone and one new.
 
+### App findings
+
+ZAP baseline and the Schemathesis harness report a rule matched against the
+running Precogly, not at a package or a line of source, so their findings go
+in a third table, `app_finding`: the rule, its title and description, where it
+matched (a request, or a list of URLs), the evidence, severity, confidence,
+CWE, and references. Neither job stored anything before this: both ran in
+every full run and their reports stayed in the run's directory, which `lab`
+prunes.
+
+1. **ZAP's report.** Its traditional JSON lists alerts, each with its
+   instances: URL, method, parameter, evidence. At Precogly `27d8ae2`
+   (2026-12-06) the baseline scan raised 15 alerts over 56 instances, all about
+   response headers and caching: 4 medium (the CSP's `unsafe-inline` and
+   wildcard directives), 8 low (missing HSTS, `X-Content-Type-Options`,
+   Permissions-Policy and the Cross-Origin headers, a versioned `Server`
+   header), 3 informational.
+2. **One finding per ZAP alert,** with its URLs as a list beside it. Per URL
+   would make the findings churn: ZAP reports Vite's hashed bundles
+   (`/assets/index-BW57Itdg.js`), whose names change with every frontend
+   build, so each deploy would show those findings gone and new again. Most
+   tools surveyed on 2026-12-06 do the same: DefectDojo and SecObserve make
+   one finding per alert, and ZAP's own GitHub Actions compare runs per alert.
+   GitLab's ZAP analyzer makes one per URL but merges about 35 noisy rules,
+   CSP and `X-Content-Type-Options` among them, into one finding with no path,
+   to stop this churn.
+3. **Identity across runs** is the alert's `alertRef`, not its plugin id.
+   ZAP's CSP rule (plugin 10055) raises four different alerts, `10055-4` to
+   `10055-13`, which a plugin id would merge into one; the GitHub Actions and
+   ZAP's SARIF report key by plugin id and merge them. Severity stays out of
+   the identity, as it does in GitLab, so a rule whose risk changes between
+   ZAP versions updates its finding rather than showing one gone and one new.
+   ZAP's rules set each `alertRef` by hand in their source, and the CSP rule's
+   rewrite onto a new parser in September 2026 (zap-extensions `c5b83e9`) kept
+   every alert on its ref: the wildcard directive stayed `-4`, `script-src`
+   with `unsafe-inline` `-5`.
+4. **A partial fix shows in the URL count.** A finding is gone only when no URL
+   raises it, which is right for these alerts: a header is set once, in Caddy
+   or Django, and a URL still failing means the problem is still there. So that
+   a partial fix or a new failing page is not silent, the app shows a
+   finding's URL count against the previous run's (`5 → 3 URLs`).
+5. **Severity.** ZAP's risk codes map high, medium and low to the same three,
+   and informational to a new sixth value, `info`, below `low`. Every tool
+   surveyed keeps informational alerts as their own lowest level; none drops
+   them or files them as low. The app shows an Info tile, and Info in the
+   charts, only for a tool that reports it. The tab's badge still counts
+   critical and high only. Info is teal, validated beside low's blue in both
+   themes. Adding it changes the `severity` check on all three tables and the
+   app's severity list, colours and charts.
+6. **The harness's report** is SARIF with the request as the location
+   (`GET /api/assets/{id}`), keyed by route and never by object id (job
+   contract, item 10), so its findings are one per rule and request and need
+   no URL list. `lab.sarif` reads it once it accepts a location that is not a
+   file. Its first stored report is still to be read.
+
+Rejected: putting the route in `code_finding.path`. The app would link it to a
+file on GitHub that does not exist, and a URL list and evidence have no column
+there.
+
+What it costs:
+
+- A fix on one page of several does not show as gone, only as a lower URL
+  count.
+- A third shape the app's table, CSV export and drawer each handle.
+- `info` is a sixth severity every view has to place.
+
 ### Run comparison
 
 The app compares a run with the latest earlier run of the same job, by start time,

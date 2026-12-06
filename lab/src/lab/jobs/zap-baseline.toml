@@ -8,3 +8,4 @@ out_mount = "/zap/wrk"
 command   = ["zap-baseline.py", "-t", "{target_url}", "-J", "report.json"]
 report    = "report.json"
 timeout   = "30m"
+findings  = "zap"

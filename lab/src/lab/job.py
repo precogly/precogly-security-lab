@@ -42,6 +42,7 @@ class Findings(StrEnum):
     TRIVY = "trivy"
     TRIVY_CONFIG = "trivy-config"
     SEMGREP = "semgrep"
+    ZAP = "zap"
 
 
 # Images built from Input.IMAGES, usable as a job's image with "@".

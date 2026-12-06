@@ -44,11 +44,13 @@ export function RunCharts({
   }, [job, runs.length, onError]);
 
   const oldestFirst = [...runs].reverse();
+  // Only ZAP reports `info`; a tool that never has leaves it out of the legend.
+  const levels = SEVERITIES.filter((v) => v !== "info" || runs.some((s) => s.bySeverity.info > 0));
   const bySeverity: Column[] = oldestFirst.map((s) => ({
     id: s.runId,
     label: DAY.format(new Date(s.started)),
     heading: formatTime(s.started),
-    up: SEVERITIES.map((v) => ({ name: capitalize(v), value: s.bySeverity[v], color: sev(v) })),
+    up: levels.map((v) => ({ name: capitalize(v), value: s.bySeverity[v], color: sev(v) })),
   }));
   const change = new Map((changes ?? []).map((c) => [c.runId, c]));
   const byChange: Column[] = oldestFirst.map((s) => {
@@ -68,7 +70,7 @@ export function RunCharts({
     <div className="grid gap-4 md:grid-cols-2">
       <ColumnChart
         title="Findings per run"
-        legend={SEVERITIES.map((v) => ({ name: capitalize(v), color: sev(v) }))}
+        legend={levels.map((v) => ({ name: capitalize(v), color: sev(v) }))}
         columns={bySeverity}
         selected={current}
         onSelect={onRun}

@@ -79,6 +79,43 @@ CREATE TABLE IF NOT EXISTS code_finding (
     FOREIGN KEY (run_id, job) REFERENCES scan
 );
 
+-- One row per alert ZAP raised against the running Precogly (docs/design.md,
+-- "App findings"). `key` is the alert's alertRef, its identity across runs;
+-- `urls` lists the pages it was raised on.
+CREATE TABLE IF NOT EXISTS app_finding (
+    run_id      text NOT NULL,
+    job         text NOT NULL,
+    key         text NOT NULL,
+    rule        text NOT NULL,
+    title       text NOT NULL,
+    severity    text NOT NULL
+        CHECK (severity IN ('critical', 'high', 'medium', 'low', 'info', 'unknown')),
+    -- NULL when the tool gives no confidence.
+    confidence  text
+        CHECK (confidence IN ('false positive', 'low', 'medium', 'high', 'confirmed')),
+    description text,
+    solution    text,
+    other_info  text,
+    urls        text[] NOT NULL DEFAULT '{}',
+    -- One instance's parameter and evidence, as an example of the rest.
+    param       text,
+    evidence    text,
+    cwe         text[] NOT NULL DEFAULT '{}',
+    refs        text[] NOT NULL DEFAULT '{}',
+    PRIMARY KEY (run_id, job, key),
+    FOREIGN KEY (run_id, job) REFERENCES scan
+);
+
+-- `info`, ZAP's informational level, is a severity in every table so the app
+-- handles one list. The checks above were created without it; Postgres named
+-- them <table>_severity_check.
+ALTER TABLE finding DROP CONSTRAINT IF EXISTS finding_severity_check,
+    ADD CONSTRAINT finding_severity_check
+    CHECK (severity IN ('critical', 'high', 'medium', 'low', 'info', 'unknown'));
+ALTER TABLE code_finding DROP CONSTRAINT IF EXISTS code_finding_severity_check,
+    ADD CONSTRAINT code_finding_severity_check
+    CHECK (severity IN ('critical', 'high', 'medium', 'low', 'info', 'unknown'));
+
 -- A run someone asked for in the findings app. The app inserts it; `lab worker`
 -- on the scanner box claims it and records how it went (docs/design.md,
 -- "Starting a run").
@@ -111,6 +148,10 @@ CREATE TABLE IF NOT EXISTS lab_job (
     name   text PRIMARY KEY,
     stores text CHECK (stores IN ('package', 'code'))
 );
+-- `app` came with app_finding; the check above was created without it.
+ALTER TABLE lab_job DROP CONSTRAINT IF EXISTS lab_job_stores_check,
+    ADD CONSTRAINT lab_job_stores_check
+    CHECK (stores IN ('package', 'code', 'app'));
 -- How the app labels each job and groups its tab, from the job's definition.
 ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS title text;
 ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS section text
@@ -125,7 +166,7 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END
 $$;
-GRANT INSERT ON scan, finding, code_finding TO lab_writer;
+GRANT INSERT ON scan, finding, code_finding, app_finding TO lab_writer;
 -- `lab worker` claims requests and records their outcome, and publishes its jobs.
 GRANT SELECT, UPDATE (status, started_at, finished_at, nonce, run_id, ok, error)
     ON run_request TO lab_writer;
@@ -139,6 +180,7 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END
 $$;
-GRANT SELECT ON scan, finding, code_finding, run_request, lab_job TO lab_reader;
+GRANT SELECT ON scan, finding, code_finding, app_finding, run_request, lab_job
+    TO lab_reader;
 -- The one write: asking for a run. The status columns stay the worker's.
 GRANT INSERT (jobs, requested_by) ON run_request TO lab_reader;

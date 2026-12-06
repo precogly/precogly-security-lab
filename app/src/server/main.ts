@@ -10,6 +10,7 @@ import {
   listLabJobs,
   listScans,
   requestRun,
+  runAppFindings,
   runChanges,
   runCodeFindings,
   runFindings,
@@ -37,6 +38,9 @@ export function app(verify: Verify, db: pg.Pool, root = "dist/web"): Hono<Env> {
   );
   app.get("/api/scans/:runId/:job/code-findings", async (c) =>
     c.json(await runCodeFindings(db, c.req.param("runId"), c.req.param("job"))),
+  );
+  app.get("/api/scans/:runId/:job/app-findings", async (c) =>
+    c.json(await runAppFindings(db, c.req.param("runId"), c.req.param("job"))),
   );
   app.get("/api/jobs", async (c) => c.json(await listLabJobs(db)));
   app.get("/api/jobs/:job/changes", async (c) => c.json(await runChanges(db, c.req.param("job"))));

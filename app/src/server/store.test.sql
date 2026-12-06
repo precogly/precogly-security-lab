@@ -2,6 +2,7 @@
 -- terraform/findings-schema.sql. It clears what it fills, so loading it again
 -- resets the store; store.test.ts does that before each run.
 ALTER ROLE lab_reader PASSWORD 'reader';
+DELETE FROM app_finding;
 DELETE FROM code_finding;
 DELETE FROM finding;
 DELETE FROM scan;
@@ -48,10 +49,31 @@ INSERT INTO code_finding (run_id, job, key, rule, path, start_line, end_line,
   ('20261205T020000Z-1111111', 'semgrep', 'k-file', 'DS-0026', 'frontend/Dockerfile', NULL, NULL, 'low', 'no HEALTHCHECK', '{}'),
   ('20261205T020000Z-1111111', 'semgrep', 'k-gone', 'non-literal-regexp', 'frontend/a.ts', 5, 5, 'medium', 'regexp', '{}');
 
+-- Two zap-baseline runs. 10055-4 is raised on fewer pages in the newer run,
+-- 10109 is new and informational, and 10021 is gone.
+INSERT INTO scan VALUES
+  ('20261206T220606Z-27d8ae2', 'zap-baseline', '27d8ae2aaaa', 'zap',
+   '2026-12-06T22:06:06Z', '2026-12-06T22:08:18Z'),
+  ('20261205T030000Z-1111111', 'zap-baseline', '1111111bbbb', 'zap',
+   '2026-12-05T03:00:00Z', '2026-12-05T03:02:00Z');
+INSERT INTO app_finding (run_id, job, key, rule, title, severity, confidence,
+                         description, urls, cwe) VALUES
+  ('20261206T220606Z-27d8ae2', 'zap-baseline', '10055-4', '10055-4', 'CSP: Wildcard Directive',
+   'medium', 'high', 'A directive allows any source.',
+   '{https://precogly.test/,https://precogly.test/a,https://precogly.test/b}', '{CWE-693}'),
+  ('20261206T220606Z-27d8ae2', 'zap-baseline', '10109', '10109', 'Modern Web Application',
+   'info', 'medium', NULL, '{https://precogly.test/}', '{}'),
+  ('20261205T030000Z-1111111', 'zap-baseline', '10055-4', '10055-4', 'CSP: Wildcard Directive',
+   'medium', 'high', 'A directive allows any source.',
+   '{https://precogly.test/,https://precogly.test/a,https://precogly.test/b,https://precogly.test/c,https://precogly.test/d}',
+   '{CWE-693}'),
+  ('20261205T030000Z-1111111', 'zap-baseline', '10021', '10021', 'X-Content-Type-Options Header Missing',
+   'low', 'medium', NULL, '{https://precogly.test/}', '{CWE-693}');
+
 -- The jobs lab worker would publish, and an empty queue.
 DELETE FROM run_request;
 DELETE FROM lab_job;
 INSERT INTO lab_job (name, stores, title, section) VALUES
   ('semgrep', 'code', 'Source (Semgrep)', 'code'),
   ('trivy-backend', 'package', 'Backend image', 'image'),
-  ('zap-baseline', NULL, 'ZAP baseline', 'app');
+  ('zap-baseline', 'app', 'ZAP baseline', 'app');

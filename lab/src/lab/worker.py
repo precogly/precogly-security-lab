@@ -55,6 +55,7 @@ _STORES: dict[Findings | None, str | None] = {
     Findings.TRIVY: "package",
     Findings.TRIVY_CONFIG: "code",
     Findings.SEMGREP: "code",
+    Findings.ZAP: "app",
     None: None,
 }
 
