@@ -399,8 +399,12 @@ What `lab` gives every job container:
      finding is in: every result points at the image. CycloneDX lists every source's
      rating but drops the severity Trivy chose: taking a vulnerability's first rating
      gave a different severity from Trivy's on 230 of 898 pairs (2026-12-06).
-   - Code (Semgrep, the harness): SARIF. Its converter is in git at `00d21b3`, from
-     before SecObserve was deleted.
+   - Code (Semgrep, the harness): SARIF, read by `lab.sarif` without a library.
+     The SARIF packages on PyPI (2026-12-06) are a 2019 object model with no
+     loader, a CLI that depends on matplotlib, or 0.x pydantic bindings with no
+     named maintainer, and none of them maps Semgrep's tags and levels, which is
+     most of the parser.
+   - Trivy's misconfiguration checks: Trivy's JSON, as for images.
    - ZAP: its traditional JSON report.
 8. **A job names its parser** (`findings = "trivy"`). A job without one keeps its
    report in the run's directory until one is written.
@@ -656,6 +660,47 @@ to it is additive and idempotent, so a boot migrates the existing data in place.
     its version. The purl carries the installed version, so matching on the whole
     purl would show an upgrade that leaves a CVE open as one finding fixed and
     another new.
+
+### Code findings
+
+Semgrep and `trivy-config` report a rule matched at a place in Precogly's
+repository, not a vulnerable package, so their findings go in a second table,
+`code_finding`. Its columns: the rule, its title and message, the repository path,
+the start and end lines (NULL for a finding about a whole file), severity, the
+matched code, CWE and OWASP tags, and references. `lab_writer` may insert into it
+and `lab_reader` may read it, as for `finding`.
+
+1. **Identity across runs** is the rule, the path, and the matched code with its
+   whitespace collapsed, plus an index among identical matches in one file, in line
+   order. Line numbers stay out of it, so a finding keeps its identity when lines
+   above it are added or removed. Semgrep's own fingerprint uses the same parts,
+   but its SARIF writes "requires login" in place of the fingerprint unless the
+   scan is logged in to Semgrep's service: all 32 results at Precogly `27d8ae2`. In
+   that run rule, path and code told apart 29 of 32; the other three pairs were the
+   same code matched twice in a file, which the index separates. `lab` hashes these
+   parts into the `key` column, the table's identity within a run.
+2. **Severity** uses the same five values as `finding`. Semgrep gives a rule a SARIF
+   level and no score: `error` is high, `warning` medium, `note` low, as Semgrep
+   maps its own ERROR, WARNING and INFO. Trivy's misconfiguration severity is
+   stored as Trivy writes it.
+3. **Paths** are repository paths: `lab` strips `/in/precogly-source/`, so a
+   finding's path does not depend on where the source was mounted.
+4. **`trivy-config` runs `trivy config` on the source,** which at `27d8ae2` checks
+   the two Dockerfiles: 4 failures, 2 high. Precogly has no Terraform. Trivy does
+   not check compose files. It reports only failures unless asked for passes with
+   `--include-non-failures`, which the job leaves off.
+
+Rejected: generalizing `finding` to hold both. Its purl, package and version are
+NOT NULL and part of its primary key; making them nullable gives up the guarantee
+that every package finding can be matched across runs.
+
+What it costs:
+
+- Semgrep's `p/default` ruleset changes without a version, so a code finding can
+  appear or vanish with no change to Precogly. Pinning the rules as job assets
+  fixes that, when it matters.
+- Rewriting the matched lines in place (a reformat, a renamed variable) shows as
+  one finding gone and one new.
 
 ### Run comparison
 

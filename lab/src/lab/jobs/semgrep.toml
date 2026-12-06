@@ -8,3 +8,4 @@ inputs    = ["precogly-source"]
 command   = ["semgrep", "scan", "--config", "p/default", "--metrics", "off", "--sarif", "--output", "/out/report.sarif", "/in/precogly-source"]
 report    = "report.sarif"
 timeout   = "30m"
+findings  = "semgrep"

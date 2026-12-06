@@ -234,6 +234,7 @@ def test_the_first_sigterm_stops_and_the_next_is_ignored() -> None:
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "trivy-backend.json"
+SEMGREP_FIXTURE = Path(__file__).parent / "fixtures" / "semgrep.sarif"
 DB_SECRET = json.dumps(
     {
         "host": "10.0.0.10",
@@ -267,6 +268,20 @@ def test_a_stored_report_counts_its_findings(tmp_path: Path) -> None:
     assert upload.stdin is not None
     assert upload.stdin.count('"CVE-2025-69720","pkg:') == 4
     assert "s3cret" not in upload.display()
+
+
+def test_a_semgrep_report_is_stored_as_code_findings(tmp_path: Path) -> None:
+    job = replace(ZAP, findings=Findings.SEMGREP)
+    box = store_box(upload_exit=0)
+    box.on("cat", stdout=SEMGREP_FIXTURE.read_text())
+    _, (outcome,) = execute([job], TARGET, box, now=NOW, root=tmp_path)
+
+    assert outcome.status is Status.OK
+    assert outcome.stored == 4
+    (upload,) = [c for c in box.commands if "psql" in c.argv]
+    assert upload.stdin is not None
+    assert "COPY code_finding (" in upload.stdin
+    assert "COPY finding (" not in upload.stdin
 
 
 def test_a_failed_upload_is_not_ok(tmp_path: Path) -> None:

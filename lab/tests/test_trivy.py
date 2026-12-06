@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from lab.trivy import ReportError, parse
+from lab.trivy import ReportError, parse, parse_config
 
 FIXTURE = Path(__file__).parent / "fixtures" / "trivy-backend.json"
 
@@ -72,3 +72,20 @@ def test_a_finding_with_no_layer_is_refused_when_origins_are_wanted() -> None:
     del report["Results"][0]["Vulnerabilities"][0]["Layer"]
     with pytest.raises(ReportError, match="no layer"):
         parse(json.dumps(report), frozenset({DEBIAN_LAYER}))
+
+
+CONFIG = Path(__file__).parent / "fixtures" / "trivy-config.json"
+
+
+def test_config_failures_are_code_findings_about_whole_files() -> None:
+    # Trivy's report on Precogly 27d8ae2: no USER and no HEALTHCHECK, in each
+    # of the two Dockerfiles, none of them with a line.
+    findings = parse_config(CONFIG.read_text())
+    assert sorted((f.rule, f.path, f.severity) for f in findings) == [
+        ("DS-0002", "backend/Dockerfile", "high"),
+        ("DS-0002", "frontend/Dockerfile", "high"),
+        ("DS-0026", "backend/Dockerfile", "low"),
+        ("DS-0026", "frontend/Dockerfile", "low"),
+    ]
+    assert {f.start_line for f in findings} == {None}
+    assert findings[0].refs[0].startswith("https://avd.aquasec.com/")

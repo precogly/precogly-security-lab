@@ -111,7 +111,8 @@ leaves one finding rather than one gone and one new.
 |---|---|---|
 | `trivy-backend` | known vulnerabilities in the backend's container image | yes |
 | `trivy-frontend` | known vulnerabilities in the frontend's container image | yes |
-| `semgrep` | Precogly's source code | not yet |
+| `semgrep` | Precogly's source code | yes |
+| `trivy-config` | misconfigurations in Precogly's Dockerfiles | yes |
 | `zap-baseline` | the running site, without logging in | not yet |
 | `schemathesis` | every API endpoint, and whether one organization can reach another's data | not yet |
 

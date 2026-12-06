@@ -55,6 +55,30 @@ ALTER TABLE finding
     ADD COLUMN IF NOT EXISTS origin text
         CHECK (origin IN ('base', 'dockerfile', 'dependency'));
 
+-- One row per rule matched at a place in Precogly's repository, from Semgrep
+-- or `trivy config` (docs/design.md, "Code findings"). `key` is the finding's
+-- identity across runs, computed by lab from the rule, path and matched code.
+CREATE TABLE IF NOT EXISTS code_finding (
+    run_id     text NOT NULL,
+    job        text NOT NULL,
+    key        text NOT NULL,
+    rule       text NOT NULL,
+    path       text NOT NULL,
+    -- NULL for a finding about a whole file.
+    start_line integer,
+    end_line   integer,
+    severity   text NOT NULL
+        CHECK (severity IN ('critical', 'high', 'medium', 'low', 'unknown')),
+    message    text NOT NULL,
+    title      text,
+    code       text,
+    cwe        text[] NOT NULL DEFAULT '{}',
+    owasp      text[] NOT NULL DEFAULT '{}',
+    refs       text[] NOT NULL DEFAULT '{}',
+    PRIMARY KEY (run_id, job, key),
+    FOREIGN KEY (run_id, job) REFERENCES scan
+);
+
 -- The scanner box logs in as lab_writer. It runs untrusted code, so the role
 -- can add rows and do nothing else: no SELECT, UPDATE or DELETE, so a
 -- compromised scanner cannot read or rewrite what earlier runs stored.
@@ -64,7 +88,7 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END
 $$;
-GRANT INSERT ON scan, finding TO lab_writer;
+GRANT INSERT ON scan, finding, code_finding TO lab_writer;
 
 -- The findings app logs in as lab_reader. It serves anyone Access lets in, so
 -- it can read and nothing else.
@@ -74,4 +98,4 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END
 $$;
-GRANT SELECT ON scan, finding TO lab_reader;
+GRANT SELECT ON scan, finding, code_finding TO lab_reader;
