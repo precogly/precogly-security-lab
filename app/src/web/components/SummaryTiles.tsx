@@ -67,7 +67,7 @@ export function SummaryTiles({
   onGone: () => void;
 }) {
   return (
-    <div className={cn("grid grid-cols-4 gap-2.5", fix ? "lg:grid-cols-8" : "lg:grid-cols-7")}>
+    <div className={cn("grid grid-cols-4 gap-2.5", fix ? "lg:grid-cols-8" : "lg:grid-cols-7", "2xl:grid-cols-4")}>
       {SEVERITIES.map((s) => (
         <Tile
           key={s}

@@ -28,7 +28,7 @@ export function TopBar({
 }) {
   return (
     <header className="sticky top-0 z-10 border-b bg-sidebar text-sidebar-foreground">
-      <div className="mx-auto flex max-w-7xl items-center gap-6 px-8">
+      <div className="mx-auto flex max-w-[120rem] items-center gap-6 px-8">
         <div className="flex shrink-0 items-center gap-2 py-3">
           <Crosshair className="size-5 text-sidebar-primary" />
           <span className="font-semibold tracking-tight">Precogly lab</span>

@@ -1,13 +1,7 @@
 // One code finding in full: the rule's message, where it matched, the matched
 // code, and the rule's CWE, OWASP categories and references.
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DetailPanel, PanelDescription, PanelHeader, PanelTitle } from "@/components/DetailPanel";
 import { location, shortRule } from "@/lib/code";
 import { formatDate } from "@/lib/format";
 import type { CodeRow } from "./CodeFindingsTable";
@@ -27,16 +21,9 @@ export function CodeDetailDrawer({
   onClose: () => void;
 }) {
   return (
-    <Dialog
-      open={finding !== null}
-      onOpenChange={(open: boolean) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent className="max-h-[85vh] gap-0 overflow-y-auto sm:max-w-2xl">
-        {finding && <CodeBody finding={finding} precoglySha={precoglySha} />}
-      </DialogContent>
-    </Dialog>
+    <DetailPanel open={finding !== null} onClose={onClose}>
+      {finding && <CodeBody finding={finding} precoglySha={precoglySha} />}
+    </DetailPanel>
   );
 }
 
@@ -47,7 +34,7 @@ function CodeBody({ finding: f, precoglySha }: { finding: CodeRow; precoglySha: 
   const source = `${PRECOGLY_BLOB}${precoglySha}/${f.path}${lines}`;
   return (
     <>
-      <DialogHeader>
+      <PanelHeader>
         <div className="flex items-center gap-2">
           <SeverityBadge severity={f.severity} />
           {f.isNew && (
@@ -57,11 +44,11 @@ function CodeBody({ finding: f, precoglySha }: { finding: CodeRow; precoglySha: 
           )}
           <span className="font-mono text-xs text-muted-foreground">{shortRule(f.rule)}</span>
         </div>
-        <DialogTitle className="text-lg leading-snug">{f.title ?? shortRule(f.rule)}</DialogTitle>
-        <DialogDescription className="sr-only">
+        <PanelTitle className="text-lg leading-snug">{f.title ?? shortRule(f.rule)}</PanelTitle>
+        <PanelDescription>
           {f.rule} at {location(f)}
-        </DialogDescription>
-      </DialogHeader>
+        </PanelDescription>
+      </PanelHeader>
 
       <div className="mt-4 grid grid-cols-2 gap-2.5">
         <Fact label="Location">

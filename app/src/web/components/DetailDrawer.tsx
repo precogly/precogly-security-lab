@@ -3,13 +3,7 @@
 
 import { ExternalLink } from "lucide-react";
 import type { Finding, RunFinding } from "../../shared/types.ts";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DetailPanel, PanelDescription, PanelHeader, PanelTitle } from "@/components/DetailPanel";
 import { ecosystem, formatDate, isWebUrl } from "@/lib/format";
 import { SeverityBadge } from "./SeverityBadge";
 import { WeaknessList } from "@/components/WeaknessList";
@@ -55,16 +49,9 @@ export function Link({ href, children }: { href: string; children: React.ReactNo
 
 export function DetailDrawer({ finding, onClose }: { finding: Row | null; onClose: () => void }) {
   return (
-    <Dialog
-      open={finding !== null}
-      onOpenChange={(open: boolean) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent className="max-h-[85vh] gap-0 overflow-y-auto sm:max-w-2xl">
-        {finding && <FindingBody finding={finding} />}
-      </DialogContent>
-    </Dialog>
+    <DetailPanel open={finding !== null} onClose={onClose}>
+      {finding && <FindingBody finding={finding} />}
+    </DetailPanel>
   );
 }
 
@@ -72,7 +59,7 @@ function FindingBody({ finding: f }: { finding: Row }) {
   const fix = f.fixedVersion ?? (f.status === "fixed" ? "fixed" : null);
   return (
     <>
-      <DialogHeader>
+      <PanelHeader>
         <div className="flex items-center gap-2">
           <SeverityBadge severity={f.severity} />
           {f.isNew && (
@@ -82,13 +69,13 @@ function FindingBody({ finding: f }: { finding: Row }) {
           )}
           <span className="font-mono text-xs text-muted-foreground">{f.vulnerability}</span>
         </div>
-        <DialogTitle className="text-lg leading-snug">
+        <PanelTitle className="text-lg leading-snug">
           {f.title ?? `${f.vulnerability} in ${f.package}`}
-        </DialogTitle>
-        <DialogDescription className="sr-only">
+        </PanelTitle>
+        <PanelDescription>
           {f.vulnerability} in {f.package}
-        </DialogDescription>
-      </DialogHeader>
+        </PanelDescription>
+      </PanelHeader>
 
       <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
         <Fact label={`${ecosystem(f.purl)} package`}>{f.package}</Fact>
