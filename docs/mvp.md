@@ -53,8 +53,9 @@ Then:
       with a policy listing each guest's email address for `precogly.<domain>`.
 - [ ] `ssh <box>` over SSM Session Manager as a `ProxyCommand`.
 - [ ] Scanner box to the instance's Caddy on 443 over the VPC, allowed by a security
-      group rule. The instance lists both names in `ALLOWED_HOSTS`,
-      `CSRF_TRUSTED_ORIGINS` and Caddy's site addresses.
+      group rule. One name for both paths: a Route 53 private zone answers
+      `precogly.<domain>` with the instance's private address inside the VPC, so
+      `ALLOWED_HOSTS` and Caddy list one name (decided 2026-12-05).
 - [ ] Remove Tailscale: `command/tailscale.py`, `lab open`, `command/clipboard.py`,
       the tailnet lookups in `main.py` and `run.py`, and the tailnet steps in every
       user-data script.

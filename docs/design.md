@@ -1285,9 +1285,10 @@ lab open secobserve -n      print the URL only; never reads the secret
 
 ### D17 — Access: Cloudflare Access for people, SSM for shells, the VPC for scanners
 
-**Chosen** (2026-12-05), not built yet. Supersedes D10, and D11 for the names people
-use. Tailscale leaves the lab. Planned as step 1 of [`mvp.md`](mvp.md), ahead of the
-findings app. The findings box will start with only `cloudflared` on it.
+**Chosen** (2026-12-05), built the same day as step 1 of [`mvp.md`](mvp.md).
+Supersedes D10, and D11 for the names people use. Tailscale leaves the lab. The
+findings box starts with only `cloudflared` on it. The Terraform is in
+`terraform/cloudflare.tf`, `private_dns.tf` and `findings.tf`.
 
 D10 answered "how does a person reach a box" without first asking what each person
 does there. Asked now:
@@ -1363,8 +1364,12 @@ Nobody but the operator needs a shell. Runs start from the findings app (D18).
 - The names resolve publicly, to Cloudflare's edge. Access decides who gets past the
   login page, not who can learn that a name exists. Names carry nothing sensitive.
 - A domain to buy and renew, registered at Cloudflare.
-- The instance answers to two names, one for people and one for scanners:
-  `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` and Caddy's site addresses list both.
+- Split DNS for the instance's one name. Publicly `precogly.<domain>` is the
+  tunnel; inside the VPC a Route 53 private zone for that hostname alone answers
+  with the instance's private address. Two names were the alternative, at the
+  cost of listing both in `ALLOWED_HOSTS` and Caddy. One name costs a $0.50/month
+  zone and the VPC's DNS hostnames setting. It also means a scanner run anywhere
+  but the VPC scans Cloudflare instead, so `lab` refuses a public answer.
 - SSM uses the operator's AWS identity, so the root access keys in use today have to
   move to IAM Identity Center first.
 - The findings app verifies the JWT Access signs (`Cf-Access-Jwt-Assertion`) on every
@@ -1598,6 +1603,19 @@ they did not — the same discipline the AppSec plan holds itself to.
   sandbox is designed first, the agent chosen second.
 
 ## Log
+
+- **2026-12-05 (D17 built)** — Tailscale replaced by Cloudflare Access for
+  people, SSM for the operator's shell, and the VPC for scanners. Three choices
+  made while building it:
+  1. One name with split DNS rather than two names (D17, What it costs).
+  2. The tunnel token goes through Terraform state into Secrets Manager, rather
+     than being filled by hand as the Tailscale keys were. Anyone with the API
+     token can fetch it again, so keeping it out of state protected nothing.
+  3. Precogly's `/mcp` and OAuth endpoints sit behind Access with the rest; no
+     MCP client uses the lab.
+
+  ZAP 2.17.0 needed no change for `tls internal`: its `SSLConnector` trusts any
+  server certificate by default (`relaxedTrust = true`).
 
 - **2026-12-05 (SecObserve deleted)** — `mvp.md` step 4 done first rather than
   last. Nothing reads the findings before the app exists. With the box gone, step 1
