@@ -7,9 +7,6 @@ from lab.command.core import (
     CommandTimeout,
     DryRunRunner,
     Effect,
-    HttpError,
-    HttpRequest,
-    HttpResponse,
     LiveRunner,
     Result,
 )
@@ -21,9 +18,6 @@ __all__ = [
     "CommandTimeout",
     "DryRunRunner",
     "Effect",
-    "HttpError",
-    "HttpRequest",
-    "HttpResponse",
     "LiveRunner",
     "Result",
 ]
