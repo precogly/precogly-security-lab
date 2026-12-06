@@ -743,6 +743,44 @@ What it costs:
 - Rewriting the matched lines in place (a reformat, a renamed variable) shows as
   one finding gone and one new.
 
+### App findings
+
+ZAP baseline and the Schemathesis harness report a rule matched at a request
+to the running Precogly, not at a package or a line of source, so their
+findings go in a third table, `app_finding`: the rule, its title and message,
+the method and route, the parameter, the evidence (the response text the rule
+matched), severity, confidence, CWE, and references. Neither job stored
+anything before this: both ran in every full run and their reports stayed in
+the run's directory, which `lab` prunes.
+
+1. **Reading the reports.** ZAP's traditional JSON lists alerts, each with its
+   instances (URI, method, parameter, evidence), a risk code and a CWE id. The
+   harness already writes SARIF with the request as the location's URI
+   (`GET /api/assets/{id}`), which `lab.sarif` reads once it accepts a location
+   that is not a file.
+2. **Identity across runs** is the rule, the method, the route and the
+   parameter. ZAP reports concrete URLs, so `lab` drops the query string and
+   keeps the path; the harness already keys by route and never by object ID
+   (job contract, item 10).
+3. **Severity.** ZAP's risk codes map high, medium and low to the same three;
+   its informational alerts are stored as low with confidence kept, rather than
+   dropped, because a baseline scan's informational alerts (a missing header on
+   one path) are most of what it reports. The harness's SARIF levels map as
+   Semgrep's do.
+4. **Checked against real reports before merging:** no report of either job
+   exists on the scanner box on 2026-12-06, so the parsers start from a fresh
+   run of each, as the Trivy and Semgrep parsers did.
+
+Rejected: putting the route in `code_finding.path`. The app would link it to a
+file on GitHub that does not exist, and a parameter and evidence have no
+column there.
+
+What it costs:
+
+- A third shape the app's table, CSV export and drawer each handle.
+- A route ZAP finds under two spellings (a trailing slash) shows as two
+  findings.
+
 ### Run comparison
 
 The app compares a run with the latest earlier run of the same job, by start time,
