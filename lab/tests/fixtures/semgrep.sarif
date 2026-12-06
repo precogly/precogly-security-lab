@@ -1,0 +1,262 @@
+{
+ "version": "2.1.0",
+ "runs": [
+  {
+   "invocations": [
+    {
+     "executionSuccessful": true,
+     "toolExecutionNotifications": [
+      {
+       "descriptor": {
+        "id": "Syntax error"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Syntax error at line /in/precogly-source/.github/workflows/ci.yml:25:\n When parsing a snippet as Bash for metavariable-pattern in rule 'yaml.github-actions.security.curl-eval.curl-eval', `${{` was unexpected"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Syntax error"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Syntax error at line /in/precogly-source/.github/workflows/ci.yml:25:\n When parsing a snippet as Bash for metavariable-pattern in rule 'yaml.github-actions.security.gha-curl-pipe-shell.gha-curl-pipe-shell', `${{` was unexpected"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Syntax error"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Syntax error at line /in/precogly-source/.github/workflows/release-please.yml:121:\n When parsing a snippet as Bash for metavariable-pattern in rule 'yaml.github-actions.security.curl-eval.curl-eval', `{ matrix.name` was unexpected"
+       }
+      },
+      {
+       "descriptor": {
+        "id": "Syntax error"
+       },
+       "level": "warning",
+       "message": {
+        "text": "Syntax error at line /in/precogly-source/.github/workflows/release-please.yml:121:\n When parsing a snippet as Bash for metavariable-pattern in rule 'yaml.github-actions.security.gha-curl-pipe-shell.gha-curl-pipe-shell', `{ matrix.name` was unexpected"
+       }
+      }
+     ]
+    }
+   ],
+   "results": [
+    {
+     "fingerprints": {
+      "matchBasedId/v1": "requires login"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "/in/precogly-source/backend/apps/oauth/views.py",
+         "uriBaseId": "%SRCROOT%"
+        },
+        "region": {
+         "endColumn": 10,
+         "endLine": 102,
+         "snippet": {
+          "text": "        return HttpResponseRedirect(\n            f\"{settings.FRONTEND_URL}/oauth/consent?{request.META['QUERY_STRING']}\"\n        )"
+         },
+         "startColumn": 9,
+         "startLine": 100
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "Data from request ($DATA) is passed to redirect(). This is an open redirect and could be exploited. Ensure you are redirecting to safe URLs by using django.utils.http.is_safe_url(). See https://cwe.mitre.org/data/definitions/601.html for more information."
+     },
+     "properties": {},
+     "ruleId": "python.django.security.injection.open-redirect.open-redirect"
+    },
+    {
+     "fingerprints": {
+      "matchBasedId/v1": "requires login"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "/in/precogly-source/backend/apps/oauth/views.py",
+         "uriBaseId": "%SRCROOT%"
+        },
+        "region": {
+         "endColumn": 10,
+         "endLine": 102,
+         "snippet": {
+          "text": "        return HttpResponseRedirect(\n            f\"{settings.FRONTEND_URL}/oauth/consent?{request.META['QUERY_STRING']}\"\n        )"
+         },
+         "startColumn": 16,
+         "startLine": 100
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "Data from request ($DATA) is passed to redirect(). This is an open redirect and could be exploited. Ensure you are redirecting to safe URLs by using django.utils.http.is_safe_url(). See https://cwe.mitre.org/data/definitions/601.html for more information."
+     },
+     "properties": {},
+     "ruleId": "python.django.security.injection.open-redirect.open-redirect"
+    },
+    {
+     "fingerprints": {
+      "matchBasedId/v1": "requires login"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "/in/precogly-source/backend/Dockerfile",
+         "uriBaseId": "%SRCROOT%"
+        },
+        "region": {
+         "endColumn": 123,
+         "endLine": 65,
+         "snippet": {
+          "text": "CMD [\"sh\", \"-c\", \"python manage.py migrate --noinput && python manage.py seed && python manage.py runserver 0.0.0.0:8000\"]"
+         },
+         "startColumn": 1,
+         "startLine": 65
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "By not specifying a USER, a program in the container may run as 'root'. This is a security hazard. If an attacker can control a process running as root, they may have control over the container. Ensure that the last USER in a Dockerfile is a USER other than 'root'."
+     },
+     "properties": {},
+     "ruleId": "dockerfile.security.missing-user.missing-user"
+    },
+    {
+     "fingerprints": {
+      "matchBasedId/v1": "requires login"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "/in/precogly-source/.github/workflows/ci.yml",
+         "uriBaseId": "%SRCROOT%"
+        },
+        "region": {
+         "endColumn": 2,
+         "endLine": 29,
+         "snippet": {
+          "text": "      - run: |\n          uvx --from 'pre-commit>=4.0,<5.0' pre-commit run \\\n            --from-ref origin/${{ github.base_ref }} \\\n            --to-ref HEAD \\\n            --show-diff-on-failure"
+         },
+         "startColumn": 9,
+         "startLine": 24
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "Using variable interpolation `${{...}}` with `github` context data in a `run:` step could allow an attacker to inject their own code into the runner. This would allow them to steal secrets and code. `github` context data can have arbitrary user input and should be treated as untrusted. Instead, use an intermediate environment variable with `env:` to store the data and use the environment variable in the `run:` script. Be sure to use double-quotes the environment variable, like this: \"$ENVVAR\"."
+     },
+     "properties": {},
+     "ruleId": "yaml.github-actions.security.run-shell-injection.run-shell-injection"
+    }
+   ],
+   "tool": {
+    "driver": {
+     "name": "Semgrep OSS",
+     "rules": [
+      {
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "fullDescription": {
+        "text": "By not specifying a USER, a program in the container may run as 'root'. This is a security hazard. If an attacker can control a process running as root, they may have control over the container. Ensure that the last USER in a Dockerfile is a USER other than 'root'."
+       },
+       "help": {
+        "markdown": "By not specifying a USER, a program in the container may run as 'root'. This is a security hazard. If an attacker can control a process running as root, they may have control over the container. Ensure that the last USER in a Dockerfile is a USER other than 'root'.\n\n#### \ud83d\udc8e Enable cross-file analysis and Pro rules for free at <a href='https://sg.run/pro'>sg.run/pro</a>\n\n<b>References:</b>\n - [Semgrep Rule](https://semgrep.dev/r/dockerfile.security.missing-user.missing-user)\n - [https://owasp.org/Top10/A04_2021-Insecure_Design](https://owasp.org/Top10/A04_2021-Insecure_Design)\n",
+        "text": "By not specifying a USER, a program in the container may run as 'root'. This is a security hazard. If an attacker can control a process running as root, they may have control over the container. Ensure that the last USER in a Dockerfile is a USER other than 'root'.\n\ud83d\udc8e Enable cross-file analysis and Pro rules for free at sg.run/pro"
+       },
+       "helpUri": "https://semgrep.dev/r/dockerfile.security.missing-user.missing-user",
+       "id": "dockerfile.security.missing-user.missing-user",
+       "name": "dockerfile.security.missing-user.missing-user",
+       "properties": {
+        "precision": "very-high",
+        "tags": [
+         "CWE-250: Execution with Unnecessary Privileges",
+         "MEDIUM CONFIDENCE",
+         "OWASP-A04:2021 - Insecure Design",
+         "OWASP-A06:2025 - Insecure Design",
+         "security"
+        ]
+       },
+       "shortDescription": {
+        "text": "Semgrep Finding: dockerfile.security.missing-user.missing-user"
+       }
+      },
+      {
+       "defaultConfiguration": {
+        "level": "warning"
+       },
+       "fullDescription": {
+        "text": "Data from request ($DATA) is passed to redirect(). This is an open redirect and could be exploited. Ensure you are redirecting to safe URLs by using django.utils.http.is_safe_url(). See https://cwe.mitre.org/data/definitions/601.html for more information."
+       },
+       "help": {
+        "markdown": "Data from request ($DATA) is passed to redirect(). This is an open redirect and could be exploited. Ensure you are redirecting to safe URLs by using django.utils.http.is_safe_url(). See https://cwe.mitre.org/data/definitions/601.html for more information.\n\n#### \ud83d\udc8e Enable cross-file analysis and Pro rules for free at <a href='https://sg.run/pro'>sg.run/pro</a>\n\n<b>References:</b>\n - [Semgrep Rule](https://semgrep.dev/r/python.django.security.injection.open-redirect.open-redirect)\n - [https://www.djm.org.uk/posts/djangos-little-protections-word-redirect-dangers/](https://www.djm.org.uk/posts/djangos-little-protections-word-redirect-dangers/)\n - [https://github.com/django/django/blob/d1b7bd030b1db111e1a3505b1fc029ab964382cc/django/utils/http.py#L231](https://github.com/django/django/blob/d1b7bd030b1db111e1a3505b1fc029ab964382cc/django/utils/http.py#L231)\n",
+        "text": "Data from request ($DATA) is passed to redirect(). This is an open redirect and could be exploited. Ensure you are redirecting to safe URLs by using django.utils.http.is_safe_url(). See https://cwe.mitre.org/data/definitions/601.html for more information.\n\ud83d\udc8e Enable cross-file analysis and Pro rules for free at sg.run/pro"
+       },
+       "helpUri": "https://semgrep.dev/r/python.django.security.injection.open-redirect.open-redirect",
+       "id": "python.django.security.injection.open-redirect.open-redirect",
+       "name": "python.django.security.injection.open-redirect.open-redirect",
+       "properties": {
+        "precision": "very-high",
+        "tags": [
+         "CWE-601: URL Redirection to Untrusted Site ('Open Redirect')",
+         "MEDIUM CONFIDENCE",
+         "OWASP-A01:2021 - Broken Access Control",
+         "OWASP-A01:2025 - Broken Access Control",
+         "security"
+        ]
+       },
+       "shortDescription": {
+        "text": "Semgrep Finding: python.django.security.injection.open-redirect.open-redirect"
+       }
+      },
+      {
+       "defaultConfiguration": {
+        "level": "error"
+       },
+       "fullDescription": {
+        "text": "Using variable interpolation `${{...}}` with `github` context data in a `run:` step could allow an attacker to inject their own code into the runner. This would allow them to steal secrets and code. `github` context data can have arbitrary user input and should be treated as untrusted. Instead, use an intermediate environment variable with `env:` to store the data and use the environment variable in the `run:` script. Be sure to use double-quotes the environment variable, like this: \"$ENVVAR\"."
+       },
+       "help": {
+        "markdown": "Using variable interpolation `${{...}}` with `github` context data in a `run:` step could allow an attacker to inject their own code into the runner. This would allow them to steal secrets and code. `github` context data can have arbitrary user input and should be treated as untrusted. Instead, use an intermediate environment variable with `env:` to store the data and use the environment variable in the `run:` script. Be sure to use double-quotes the environment variable, like this: \"$ENVVAR\".\n\n#### \ud83d\udc8e Enable cross-file analysis and Pro rules for free at <a href='https://sg.run/pro'>sg.run/pro</a>\n\n<b>References:</b>\n - [Semgrep Rule](https://semgrep.dev/r/yaml.github-actions.security.run-shell-injection.run-shell-injection)\n - [https://docs.github.com/en/actions/learn-github-actions/security-hardening-for-github-actions#understanding-the-risk-of-script-injections](https://docs.github.com/en/actions/learn-github-actions/security-hardening-for-github-actions#understanding-the-risk-of-script-injections)\n - [https://securitylab.github.com/research/github-actions-untrusted-input/](https://securitylab.github.com/research/github-actions-untrusted-input/)\n",
+        "text": "Using variable interpolation `${{...}}` with `github` context data in a `run:` step could allow an attacker to inject their own code into the runner. This would allow them to steal secrets and code. `github` context data can have arbitrary user input and should be treated as untrusted. Instead, use an intermediate environment variable with `env:` to store the data and use the environment variable in the `run:` script. Be sure to use double-quotes the environment variable, like this: \"$ENVVAR\".\n\ud83d\udc8e Enable cross-file analysis and Pro rules for free at sg.run/pro"
+       },
+       "helpUri": "https://semgrep.dev/r/yaml.github-actions.security.run-shell-injection.run-shell-injection",
+       "id": "yaml.github-actions.security.run-shell-injection.run-shell-injection",
+       "name": "yaml.github-actions.security.run-shell-injection.run-shell-injection",
+       "properties": {
+        "precision": "very-high",
+        "tags": [
+         "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')",
+         "HIGH CONFIDENCE",
+         "OWASP-A01:2017 - Injection",
+         "OWASP-A03:2021 - Injection",
+         "OWASP-A05:2025 - Injection",
+         "security"
+        ]
+       },
+       "shortDescription": {
+        "text": "Semgrep Finding: yaml.github-actions.security.run-shell-injection.run-shell-injection"
+       }
+      }
+     ],
+     "semanticVersion": "1.181.0"
+    }
+   }
+  }
+ ],
+ "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json"
+}

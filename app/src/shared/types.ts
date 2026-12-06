@@ -68,6 +68,36 @@ export interface RunFindings {
   gone: Finding[];
 }
 
+/** One rule matched at a place in Precogly's repository: a row of `code_finding`. */
+export interface CodeFinding {
+  /** The finding's identity across runs. */
+  key: string;
+  rule: string;
+  path: string;
+  /** Null for a finding about a whole file. */
+  startLine: number | null;
+  endLine: number | null;
+  severity: Severity;
+  message: string;
+  title: string | null;
+  code: string | null;
+  cwe: string[];
+  owasp: string[];
+  refs: string[];
+}
+
+export interface RunCodeFinding extends CodeFinding {
+  /** Not in the previous run; null when there is no previous run. */
+  isNew: boolean | null;
+  firstSeen: string;
+}
+
+export interface RunCodeFindings {
+  previousRunId: string | null;
+  findings: RunCodeFinding[];
+  gone: CodeFinding[];
+}
+
 /**
  * Which image layer added a vulnerable package: the base image's, or one of
  * Precogly's Dockerfile steps, split into OS packages and language packages

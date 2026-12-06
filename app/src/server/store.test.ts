@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import pg from "pg";
-import { connect, listScans, runFindings } from "./store.ts";
+import { connect, listScans, runCodeFindings, runFindings } from "./store.ts";
 
 const skip = process.env.PGHOST ? false : "PGHOST is not set";
 const db = skip ? null : connect();
@@ -21,7 +21,7 @@ const NEWER = "20261206T054121Z-891a2d7";
 const OLDER = "20261205T010000Z-1111111";
 
 test("scans are newest first, with their finding counts", { skip }, async () => {
-  const scans = await listScans(db!);
+  const scans = (await listScans(db!)).filter((s) => s.job === "trivy-backend");
   assert.deepEqual(
     scans.map((s) => [s.runId, s.findingCount]),
     [
@@ -89,4 +89,30 @@ test("lab_reader cannot write", { skip }, async () => {
     db!.query("DELETE FROM finding"),
     (err: unknown) => err instanceof pg.DatabaseError && err.code === "42501",
   );
+});
+
+const SEMGREP = "20261206T190409Z-27d8ae2";
+
+test("a code finding is matched across runs by key, not by line", { skip }, async () => {
+  const { previousRunId, findings, gone } = await runCodeFindings(db!, SEMGREP, "semgrep");
+  assert.equal(previousRunId, "20261205T020000Z-1111111");
+  const isNew = Object.fromEntries(findings.map((f) => [f.key, f.isNew]));
+  assert.deepEqual(isNew, { "k-moved": false, "k-new": true, "k-file": false });
+  const moved = findings.find((f) => f.key === "k-moved")!;
+  assert.equal(moved.startLine, 40);
+  assert.equal(moved.firstSeen, "2026-12-05T02:00:00.000Z");
+  assert.deepEqual(gone.map((f) => f.key), ["k-gone"]);
+});
+
+test("a whole-file code finding has no lines", { skip }, async () => {
+  const { findings } = await runCodeFindings(db!, SEMGREP, "semgrep");
+  const file = findings.find((f) => f.key === "k-file")!;
+  assert.equal(file.startLine, null);
+  assert.deepEqual(file.owasp, []);
+});
+
+test("a code run's scan counts its code findings", { skip }, async () => {
+  const scan = (await listScans(db!)).find((s) => s.runId === SEMGREP)!;
+  assert.equal(scan.findingCount, 3);
+  assert.equal(scan.bySeverity.high, 1);
 });

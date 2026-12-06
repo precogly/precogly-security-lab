@@ -1,0 +1,10 @@
+# Trivy: misconfigurations in Precogly's repository at the run's commit, such as
+# a Dockerfile with no USER. Trivy checks Dockerfiles, Terraform, Kubernetes and
+# Helm; Precogly has only the Dockerfiles.
+name      = "trivy-config"
+image     = "aquasec/trivy:0.76.0"
+inputs    = ["precogly-source"]
+command   = ["config", "--quiet", "--format", "json", "--output", "/out/report.json", "/in/precogly-source"]
+report    = "report.json"
+timeout   = "15m"
+findings  = "trivy-config"

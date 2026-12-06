@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from lab.code import CodeFinding, repo_path, with_keys
+
 # Trivy's severities, lowercased for storage.
 SEVERITIES = frozenset({"critical", "high", "medium", "low", "unknown"})
 
@@ -158,3 +160,48 @@ def parse(text: str, base_layers: frozenset[str] | None = None) -> list[Finding]
             if findings.setdefault((vid, purl), finding) != finding:
                 raise ReportError(f"{vid} in {purl} appears twice, differently")
     return sorted(findings.values())
+
+
+def parse_config(text: str) -> list[CodeFinding]:
+    """Every failed check in a `trivy config` report, keyed and sorted.
+
+    Raises ReportError for anything but a Trivy JSON report of schema 2 and for
+    a severity outside SEVERITIES.
+    """
+    try:
+        report = json.loads(text)
+    except json.JSONDecodeError as err:
+        raise ReportError(f"not JSON: {err}") from err
+    if not isinstance(report, dict) or report.get("SchemaVersion") != 2:
+        raise ReportError("not a Trivy JSON report: SchemaVersion is not 2")
+
+    findings = []
+    for result in report.get("Results", []):
+        for check in result.get("Misconfigurations") or []:
+            # Passed checks are listed only with --include-non-failures.
+            if check.get("Status") != "FAIL":
+                continue
+            severity = check["Severity"].lower()
+            if severity not in SEVERITIES:
+                raise ReportError(f"{check['ID']} has severity {check['Severity']!r}")
+            cause = check.get("CauseMetadata") or {}
+            lines = (cause.get("Code") or {}).get("Lines") or []
+            code = "\n".join(line["Content"] for line in lines if line.get("IsCause"))
+            primary = check.get("PrimaryURL")
+            refs = [primary] if primary else []
+            refs += [url for url in check.get("References") or [] if url not in refs]
+            findings.append(
+                CodeFinding(
+                    rule=check["ID"],
+                    path=repo_path(result["Target"]),
+                    # Trivy writes no line, or 0, for a check on the whole file.
+                    start_line=cause.get("StartLine") or None,
+                    end_line=cause.get("EndLine") or None,
+                    severity=severity,
+                    message=check.get("Message") or check["Title"],
+                    title=check.get("Title") or None,
+                    code=code or None,
+                    refs=tuple(refs),
+                )
+            )
+    return with_keys(findings)

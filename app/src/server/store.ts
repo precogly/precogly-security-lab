@@ -1,7 +1,7 @@
 // Reads the findings store as lab_reader, which can SELECT and nothing else.
 
 import pg from "pg";
-import type { Finding, RunFindings, Scan } from "../shared/types.ts";
+import type { CodeFinding, Finding, RunCodeFindings, RunFindings, Scan } from "../shared/types.ts";
 
 export function connect(): pg.Pool {
   // PGHOST, PGUSER, PGPASSWORD and PGDATABASE come from the environment the
@@ -31,7 +31,10 @@ export async function listScans(db: pg.Pool): Promise<Scan[]> {
              'unknown',  count(*) FILTER (WHERE f.severity = 'unknown')
            ) AS "bySeverity"
       FROM scan s
-      LEFT JOIN finding f USING (run_id, job)
+      -- A job stores package findings or code findings, never both.
+      LEFT JOIN (SELECT run_id, job, severity FROM finding
+                 UNION ALL
+                 SELECT run_id, job, severity FROM code_finding) f USING (run_id, job)
      GROUP BY s.run_id, s.job
      ORDER BY s.started DESC, s.job`);
   return rows.map((r) => ({
@@ -81,15 +84,7 @@ export async function runFindings(
   runId: string,
   job: string,
 ): Promise<RunFindings> {
-  const prev = await db.query<{ runId: string }>(
-    `SELECT p.run_id AS "runId"
-       FROM scan s JOIN scan p ON p.job = s.job AND p.started < s.started
-      WHERE s.run_id = $1 AND s.job = $2
-      ORDER BY p.started DESC
-      LIMIT 1`,
-    [runId, job],
-  );
-  const previousRunId = prev.rows[0]?.runId ?? null;
+  const previousRunId = await previousRun(db, runId, job);
 
   const current = await db.query<Row & { isNew: boolean | null; firstSeen: Date }>(
     `WITH ${KEYED},
@@ -127,5 +122,68 @@ export async function runFindings(
     previousRunId,
     findings: current.rows.map((r) => ({ ...iso(r), firstSeen: r.firstSeen.toISOString() })),
     gone: gone.rows.map(iso),
+  };
+}
+
+async function previousRun(db: pg.Pool, runId: string, job: string): Promise<string | null> {
+  const { rows } = await db.query<{ runId: string }>(
+    `SELECT p.run_id AS "runId"
+       FROM scan s JOIN scan p ON p.job = s.job AND p.started < s.started
+      WHERE s.run_id = $1 AND s.job = $2
+      ORDER BY p.started DESC
+      LIMIT 1`,
+    [runId, job],
+  );
+  return rows[0]?.runId ?? null;
+}
+
+// The columns of a CodeFinding, from `code_finding` aliased as f. Its identity
+// across runs is `key`, which lab computes (docs/design.md, "Code findings").
+const CODE_FINDING = `
+  f.key, f.rule, f.path, f.start_line AS "startLine", f.end_line AS "endLine",
+  f.severity, f.message, f.title, f.code, f.cwe, f.owasp, f.refs`;
+
+const CODE_ORDER = `
+  array_position(ARRAY['critical','high','medium','low','unknown'], f.severity),
+  f.path, f.start_line NULLS FIRST, f.rule`;
+
+/** One run's code findings, compared with the job's latest earlier run. */
+export async function runCodeFindings(
+  db: pg.Pool,
+  runId: string,
+  job: string,
+): Promise<RunCodeFindings> {
+  const previousRunId = await previousRun(db, runId, job);
+  const current = await db.query<CodeFinding & { isNew: boolean | null; firstSeen: Date }>(
+    `WITH job AS (SELECT f.*, s.started
+                    FROM code_finding f JOIN scan s USING (run_id, job)
+                   WHERE f.job = $2),
+          first AS (SELECT key, min(started) AS seen FROM job GROUP BY key),
+          prev AS (SELECT key FROM job WHERE run_id = $3)
+     SELECT ${CODE_FINDING},
+            CASE WHEN $3::text IS NULL THEN NULL ELSE p.key IS NULL END AS "isNew",
+            first.seen AS "firstSeen"
+       FROM job f
+       JOIN first USING (key)
+       LEFT JOIN prev p USING (key)
+      WHERE f.run_id = $1
+      ORDER BY ${CODE_ORDER}`,
+    [runId, job, previousRunId],
+  );
+  const gone = previousRunId
+    ? await db.query<CodeFinding>(
+        `SELECT ${CODE_FINDING}
+           FROM code_finding f
+          WHERE f.run_id = $3 AND f.job = $2
+            AND NOT EXISTS (SELECT 1 FROM code_finding c
+                             WHERE c.run_id = $1 AND c.job = $2 AND c.key = f.key)
+          ORDER BY ${CODE_ORDER}`,
+        [runId, job, previousRunId],
+      )
+    : { rows: [] };
+  return {
+    previousRunId,
+    findings: current.rows.map((r) => ({ ...r, firstSeen: r.firstSeen.toISOString() })),
+    gone: gone.rows,
   };
 }

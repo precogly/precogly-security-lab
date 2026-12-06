@@ -13,7 +13,7 @@ from importlib.resources import files
 from pathlib import Path
 
 import lab
-from lab import inputs, store, trivy
+from lab import inputs, sarif, store, trivy
 from lab.command import (
     CommandError,
     CommandRunner,
@@ -25,15 +25,20 @@ from lab.command import (
 )
 from lab.container import Run, built_image_ref, container_name, run_args
 from lab.events import Event, event
-from lab.job import Input, Job
+from lab.job import Findings, Input, Job
 from lab.target import Target
 
 # Terraform's default region.
 REGION = "us-east-1"
 # Run directories, inputs, reports and logs, on the scanner box.
 ROOT = Path("/var/lib/lab")
-# What a dry run reads in place of a Trivy report.
+# What a dry run reads in place of each parser's report.
 _EMPTY_TRIVY = '{"SchemaVersion": 2, "Results": []}'
+_EMPTY_REPORTS = {
+    Findings.TRIVY: _EMPTY_TRIVY,
+    Findings.TRIVY_CONFIG: _EMPTY_TRIVY,
+    Findings.SEMGREP: '{"version": "2.1.0", "runs": [{"tool": {"driver": {}}}]}',
+}
 
 
 class Status(StrEnum):
@@ -258,22 +263,17 @@ def execute(
             try:
                 # A dry run reads a report with no findings: the job that
                 # would have written one was not run.
-                text = fs.read_text(runner, out_dir / job.report, assume=_EMPTY_TRIVY)
-                base_layers = None
-                if job.scans_image is not None:
-                    path = inputs.base_layers_path(
-                        prepared[Input.IMAGES], job.scans_image
-                    )
-                    listed = fs.read_text(runner, path, assume="[]")
-                    base_layers = frozenset(json.loads(listed))
-                findings = trivy.parse(text, base_layers)
+                text = fs.read_text(
+                    runner, out_dir / job.report, assume=_EMPTY_REPORTS[job.findings]
+                )
+                sql, count = _store_input(runner, job, text, prepared, scan)
                 conn = store.connection(runner, region)
-                runner.run(store.upload(conn, store.script(scan, findings)))
-            except (CommandError, trivy.ReportError) as err:
+                runner.run(store.upload(conn, sql))
+            except (CommandError, trivy.ReportError, sarif.SarifError) as err:
                 status = Status.NOT_STORED
                 error = f"report kept at {report_path}; not stored: {err}"
             else:
-                stored = len(findings)
+                stored = count
 
         outcome = Outcome(
             job=job.name,
@@ -310,3 +310,30 @@ def execute(
     ok = all(o.status is Status.OK for o in outcomes)
     on_event(event("run_finished", clock(), run=rid, ok=ok))
     return rid, outcomes
+
+
+def _store_input(
+    runner: CommandRunner,
+    job: Job,
+    report: str,
+    prepared: dict[Input, Path],
+    scan: store.Scan,
+) -> tuple[str, int]:
+    """The psql input storing `report` with the job's parser, and its row count."""
+    match job.findings:
+        case Findings.TRIVY:
+            base_layers = None
+            if job.scans_image is not None:
+                path = inputs.base_layers_path(prepared[Input.IMAGES], job.scans_image)
+                listed = fs.read_text(runner, path, assume="[]")
+                base_layers = frozenset(json.loads(listed))
+            findings = trivy.parse(report, base_layers)
+            return store.script(scan, findings), len(findings)
+        case Findings.TRIVY_CONFIG:
+            code = trivy.parse_config(report)
+            return store.code_script(scan, code), len(code)
+        case Findings.SEMGREP:
+            code = sarif.parse(report)
+            return store.code_script(scan, code), len(code)
+        case None:
+            raise AssertionError("called only for a job with a parser")
