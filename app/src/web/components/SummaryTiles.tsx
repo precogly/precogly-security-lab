@@ -1,6 +1,7 @@
 // The counts above the table. A severity tile filters to that severity; the
 // fix, new and gone tiles switch their own filter or view. Code findings have no
-// fix version, so a code run passes no `fix` and gets no fix tile.
+// fix version, so a code run passes no `fix` and gets no fix tile. Only ZAP
+// reports `info`, so only an app run passes `info` and gets its tile.
 
 import type { ReactNode } from "react";
 import { SEVERITIES, type Severity } from "../../shared/types.ts";
@@ -47,6 +48,7 @@ export function SummaryTiles({
   severities,
   onSeverity,
   fix,
+  info = false,
   newCount,
   newOnly,
   onNew,
@@ -58,6 +60,7 @@ export function SummaryTiles({
   severities: ReadonlySet<Severity>;
   onSeverity: (s: Severity) => void;
   fix?: { count: number; only: boolean; onToggle: () => void };
+  info?: boolean;
   /** Null when the run has no earlier run to compare with. */
   newCount: number | null;
   newOnly: boolean;
@@ -67,8 +70,8 @@ export function SummaryTiles({
   onGone: () => void;
 }) {
   return (
-    <div className={cn("grid grid-cols-4 gap-2.5", fix ? "lg:grid-cols-8" : "lg:grid-cols-7", "2xl:grid-cols-4")}>
-      {SEVERITIES.map((s) => (
+    <div className={cn("grid grid-cols-4 gap-2.5", fix || info ? "lg:grid-cols-8" : "lg:grid-cols-7", "2xl:grid-cols-4")}>
+      {SEVERITIES.filter((s) => info || s !== "info").map((s) => (
         <Tile
           key={s}
           label={capitalize(s)}

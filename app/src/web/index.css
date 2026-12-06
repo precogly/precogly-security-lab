@@ -152,7 +152,8 @@
 
 /* Chart colours, checked with the dataviz skill's validate_palette.js against
    each mode's card surface (light #fdfdfe, dark #0d1019) on 2026-12-06.
-   1. Severity, critical to low: passes every check. Medium in light, and high
+   1. Severity, critical to info: passes every check. Info is one teal in both
+      themes, which separates from low's blue in each. Medium in light, and high
       in dark, are under 3:1 against the card, so each chart has a legend and
       a tooltip, and the table below it lists the same findings.
    2. Unknown stays grey and fails the chroma floor on purpose: it is a missing
@@ -166,6 +167,7 @@
   --sev-high: #ea580c;
   --sev-medium: #ddaa06;
   --sev-low: #3b82f6;
+  --sev-info: #0d9488;
   --sev-unknown: #a1a1aa;
   --change-new: #dc2626;
   --change-gone: #2563eb;
@@ -178,6 +180,7 @@
   --sev-high: #a63c0c;
   --sev-medium: #c0851f;
   --sev-low: #3b82f6;
+  --sev-info: #0d9488;
   --sev-unknown: #71717a;
   --change-new: #ff5a66;
   --change-gone: #3b82f6;

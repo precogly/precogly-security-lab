@@ -22,6 +22,7 @@ import {
   listLabJobs,
   listScans,
   requestRun,
+  runAppFindings,
   runChanges,
   runCodeFindings,
   runFindings,
@@ -54,7 +55,7 @@ test("scans are newest first, with their finding counts", { skip }, async () => 
     ],
   );
   assert.equal(scans[0]!.started, "2026-12-06T05:41:21.000Z");
-  assert.deepEqual(scans[0]!.bySeverity, { critical: 1, high: 1, medium: 0, low: 1, unknown: 1 });
+  assert.deepEqual(scans[0]!.bySeverity, { critical: 1, high: 1, medium: 0, low: 1, info: 0, unknown: 1 });
 });
 
 test("findings are worst first, unknown last", { skip }, async () => {
@@ -142,11 +143,35 @@ test("a code run's scan counts its code findings", { skip }, async () => {
   assert.equal(scan.bySeverity.high, 1);
 });
 
+const ZAP = "20261206T220606Z-27d8ae2";
+
+test("an app finding is matched by key, and keeps the previous run's URL count", { skip }, async () => {
+  const { previousRunId, findings, gone } = await runAppFindings(db!, ZAP, "zap-baseline");
+  assert.equal(previousRunId, "20261205T030000Z-1111111");
+  // Worst first, so the informational alert comes last.
+  assert.deepEqual(
+    findings.map((f) => [f.key, f.severity, f.isNew, f.urls.length, f.previousUrlCount]),
+    [
+      ["10055-4", "medium", false, 3, 5],
+      ["10109", "info", true, 1, null],
+    ],
+  );
+  assert.equal(findings[0]!.firstSeen, "2026-12-05T03:00:00.000Z");
+  assert.deepEqual(gone.map((f) => f.key), ["10021"]);
+});
+
+test("an app run's scan counts its app findings, info among them", { skip }, async () => {
+  const scan = (await listScans(db!)).find((s) => s.runId === ZAP)!;
+  assert.equal(scan.kind, "app");
+  assert.equal(scan.findingCount, 2);
+  assert.equal(scan.bySeverity.info, 1);
+});
+
 test("the jobs on offer are lab worker's", { skip }, async () => {
   assert.deepEqual(await listLabJobs(db!), [
     { name: "semgrep", stores: "code", title: "Source (Semgrep)", section: "code" },
     { name: "trivy-backend", stores: "package", title: "Backend image", section: "image" },
-    { name: "zap-baseline", stores: null, title: "ZAP baseline", section: "app" },
+    { name: "zap-baseline", stores: "app", title: "ZAP baseline", section: "app" },
   ]);
 });
 
@@ -176,11 +201,12 @@ test("a request is queued once, wakes the worker, and names known jobs only", { 
 });
 
 test("each run's new and gone match its tiles", { skip }, async () => {
-  for (const [job, runId] of [["trivy-backend", NEWER], ["semgrep", SEMGREP]] as const) {
+  const runs = { "trivy-backend": runFindings, semgrep: runCodeFindings, "zap-baseline": runAppFindings };
+  for (const [job, runId] of [["trivy-backend", NEWER], ["semgrep", SEMGREP], ["zap-baseline", ZAP]] as const) {
     const changes = await runChanges(db!, job);
     assert.equal(changes[0]!.new, null, "a first run has nothing to compare with");
     const change = changes.find((c) => c.runId === runId)!;
-    const run = job === "semgrep" ? await runCodeFindings(db!, runId, job) : await runFindings(db!, runId, job);
+    const run = await runs[job](db!, runId, job);
     assert.equal(change.new, run.findings.filter((f) => f.isNew).length);
     assert.equal(change.gone, run.gone.length);
   }

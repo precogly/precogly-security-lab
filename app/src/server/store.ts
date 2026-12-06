@@ -3,9 +3,11 @@
 
 import pg from "pg";
 import type {
+  AppFinding,
   CodeFinding,
   Finding,
   LabJob,
+  RunAppFindings,
   RunCodeFindings,
   RunFindings,
   RunChange,
@@ -38,18 +40,23 @@ export async function listScans(db: pg.Pool): Promise<Scan[]> {
              'high',     count(*) FILTER (WHERE f.severity = 'high'),
              'medium',   count(*) FILTER (WHERE f.severity = 'medium'),
              'low',      count(*) FILTER (WHERE f.severity = 'low'),
+             'info',     count(*) FILTER (WHERE f.severity = 'info'),
              'unknown',  count(*) FILTER (WHERE f.severity = 'unknown')
            ) AS "bySeverity",
-           -- The store does not record a job's parser, so a job is a code job
-           -- once any of its runs has stored a code finding. A code job whose
-           -- runs found nothing reads as a package job and shows an empty table.
-           CASE WHEN EXISTS (SELECT 1 FROM code_finding c WHERE c.job = s.job)
-                THEN 'code' ELSE 'package' END AS kind
+           -- The store does not record a job's parser, so a job is a code or
+           -- app job once any of its runs has stored a finding of that kind. One
+           -- whose runs found nothing reads as a package job and shows an empty
+           -- table.
+           CASE WHEN EXISTS (SELECT 1 FROM code_finding c WHERE c.job = s.job) THEN 'code'
+                WHEN EXISTS (SELECT 1 FROM app_finding a WHERE a.job = s.job) THEN 'app'
+                ELSE 'package' END AS kind
       FROM scan s
-      -- A job stores package findings or code findings, never both.
+      -- A job stores one kind of finding, never two.
       LEFT JOIN (SELECT run_id, job, severity FROM finding
                  UNION ALL
-                 SELECT run_id, job, severity FROM code_finding) f USING (run_id, job)
+                 SELECT run_id, job, severity FROM code_finding
+                 UNION ALL
+                 SELECT run_id, job, severity FROM app_finding) f USING (run_id, job)
      GROUP BY s.run_id, s.job
      ORDER BY s.started DESC, s.job`);
   return rows.map((r) => ({
@@ -85,9 +92,12 @@ const KEYED = `
       FROM finding f JOIN scan s USING (run_id, job)
      WHERE f.job = $2)`;
 
+// The severities worst first, as types.ts lists them.
+const RANK = `array_position(ARRAY['critical','high','medium','low','info','unknown'], f.severity)`;
+
 // Worst first, then by package.
 const ORDER = `
-  array_position(ARRAY['critical','high','medium','low','unknown'], f.severity),
+  ${RANK},
   f.package, f.vulnerability`;
 
 type Row = Omit<Finding, "published"> & { published: Date | null };
@@ -159,7 +169,7 @@ const CODE_FINDING = `
   f.severity, f.message, f.title, f.code, f.cwe, f.owasp, f.refs`;
 
 const CODE_ORDER = `
-  array_position(ARRAY['critical','high','medium','low','unknown'], f.severity),
+  ${RANK},
   f.path, f.start_line NULLS FIRST, f.rule`;
 
 /** One run's code findings, compared with the job's latest earlier run. */
@@ -203,11 +213,61 @@ export async function runCodeFindings(
   };
 }
 
+// The columns of an AppFinding, from `app_finding` aliased as f. Its identity
+// across runs is `key`, ZAP's alertRef (docs/design.md, "App findings").
+const APP_FINDING = `
+  f.key, f.rule, f.title, f.severity, f.confidence, f.description, f.solution,
+  f.other_info AS "otherInfo", f.urls, f.param, f.evidence, f.cwe, f.refs`;
+
+const APP_ORDER = `${RANK}, f.title, f.key`;
+
+/** One run's app findings, compared with the job's latest earlier run. */
+export async function runAppFindings(
+  db: pg.Pool,
+  runId: string,
+  job: string,
+): Promise<RunAppFindings> {
+  const previousRunId = await previousRun(db, runId, job);
+  const current = await db.query<AppFinding & { isNew: boolean | null; firstSeen: Date; previousUrlCount: number | null }>(
+    `WITH job AS (SELECT f.*, s.started
+                    FROM app_finding f JOIN scan s USING (run_id, job)
+                   WHERE f.job = $2),
+          first AS (SELECT key, min(started) AS seen FROM job GROUP BY key),
+          prev AS (SELECT key, cardinality(urls) AS urls FROM job WHERE run_id = $3)
+     SELECT ${APP_FINDING},
+            CASE WHEN $3::text IS NULL THEN NULL ELSE p.key IS NULL END AS "isNew",
+            first.seen AS "firstSeen",
+            p.urls AS "previousUrlCount"
+       FROM job f
+       JOIN first USING (key)
+       LEFT JOIN prev p USING (key)
+      WHERE f.run_id = $1
+      ORDER BY ${APP_ORDER}`,
+    [runId, job, previousRunId],
+  );
+  const gone = previousRunId
+    ? await db.query<AppFinding>(
+        `SELECT ${APP_FINDING}
+           FROM app_finding f
+          WHERE f.run_id = $3 AND f.job = $2
+            AND NOT EXISTS (SELECT 1 FROM app_finding c
+                             WHERE c.run_id = $1 AND c.job = $2 AND c.key = f.key)
+          ORDER BY ${APP_ORDER}`,
+        [runId, job, previousRunId],
+      )
+    : { rows: [] };
+  return {
+    previousRunId,
+    findings: current.rows.map((r) => ({ ...r, firstSeen: r.firstSeen.toISOString() })),
+    gone: gone.rows,
+  };
+}
+
 /**
  * Each run of `job`, oldest first, with how many findings were new and gone
- * against the run before it. Counted the way runFindings and runCodeFindings
- * mark them: package findings match on (vulnerability, purl without version),
- * code findings on `key`, and each stored row counts once, so the numbers equal
+ * against the run before it. Counted the way the run queries mark them:
+ * package findings match on (vulnerability, purl without version), code and
+ * app findings on `key`, and each stored row counts once, so the numbers equal
  * the run's New and Gone tiles.
  */
 export async function runChanges(db: pg.Pool, job: string): Promise<RunChange[]> {
@@ -219,7 +279,9 @@ export async function runChanges(db: pg.Pool, job: string): Promise<RunChange[]>
        SELECT run_id, vulnerability || ' ' || regexp_replace(purl, '@[^?#]*', '') AS id
          FROM finding WHERE job = $1
        UNION ALL
-       SELECT run_id, key FROM code_finding WHERE job = $1)
+       SELECT run_id, key FROM code_finding WHERE job = $1
+       UNION ALL
+       SELECT run_id, key FROM app_finding WHERE job = $1)
      SELECT r.run_id AS "runId", r.started,
             CASE WHEN r.prev IS NULL THEN NULL ELSE
               (SELECT count(*) FROM ids c WHERE c.run_id = r.run_id AND NOT EXISTS

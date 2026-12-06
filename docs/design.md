@@ -787,10 +787,11 @@ prunes.
 5. **Severity.** ZAP's risk codes map high, medium and low to the same three,
    and informational to a new sixth value, `info`, below `low`. Every tool
    surveyed keeps informational alerts as their own lowest level; none drops
-   them or files them as low. The app leaves `info` out of the tiles' default
-   view and out of the tab's critical-and-high badge. Adding it changes the
-   `severity` check on all three tables and the app's severity list, colours
-   and charts.
+   them or files them as low. The app shows an Info tile, and Info in the
+   charts, only for a tool that reports it. The tab's badge still counts
+   critical and high only. Info is teal, validated beside low's blue in both
+   themes. Adding it changes the `severity` check on all three tables and the
+   app's severity list, colours and charts.
 6. **The harness's report** is SARIF with the request as the location
    (`GET /api/assets/{id}`), keyed by route and never by object id (job
    contract, item 10), so its findings are one per rule and request and need

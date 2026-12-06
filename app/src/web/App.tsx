@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SECTIONS, type LabJob, type RunRequest, type Scan, type Section } from "../shared/types.ts";
+import { AppRun } from "@/components/AppRun";
 import { CodeRun } from "@/components/CodeRun";
 import { PackageRun } from "@/components/PackageRun";
 import { RequestStatus } from "@/components/RequestStatus";
@@ -76,7 +77,7 @@ export function App() {
 
   // Each tool with a run, labelled and placed as its definition says. A tool
   // the worker has not published (its lab predates titles, or it was removed)
-  // keeps its name, and goes under Images or Code by what it stores.
+  // keeps its name, and goes in a section by what it stores.
   const tools = useMemo(() => {
     const defined = new Map(labJobs.map((j) => [j.name, j]));
     const latest = new Map<string, Scan>();
@@ -86,7 +87,7 @@ export function App() {
       .map((s) => ({
         name: s.job,
         title: defined.get(s.job)?.title ?? s.job,
-        section: defined.get(s.job)?.section ?? (s.kind === "code" ? "code" : "image"),
+        section: defined.get(s.job)?.section ?? (s.kind === "package" ? "image" : s.kind),
         latest: s,
       }))
       .sort((a, b) => a.title.localeCompare(b.title));
@@ -220,6 +221,8 @@ export function App() {
           <div className="mt-5">
             {kind === "code" ? (
               <CodeRun key={section} scans={shown} titleOf={titleOf} onError={onError} />
+            ) : kind === "app" ? (
+              <AppRun key={section} scans={shown} titleOf={titleOf} onError={onError} />
             ) : (
               <PackageRun key={section} scans={shown} titleOf={titleOf} onError={onError} />
             )}

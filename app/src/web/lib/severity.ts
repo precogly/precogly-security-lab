@@ -10,6 +10,7 @@ export const SEVERITY_BADGE: Record<Severity, string> = {
   high: "border-(--sev-high)/35 bg-(--sev-high)/12 text-foreground",
   medium: "border-(--sev-medium)/35 bg-(--sev-medium)/12 text-foreground",
   low: "border-(--sev-low)/35 bg-(--sev-low)/12 text-foreground",
+  info: "border-(--sev-info)/35 bg-(--sev-info)/12 text-foreground",
   unknown: "border-(--sev-unknown)/35 bg-(--sev-unknown)/12 text-foreground",
 };
 
@@ -18,6 +19,7 @@ export const SEVERITY_DOT: Record<Severity, string> = {
   high: "bg-(--sev-high)",
   medium: "bg-(--sev-medium)",
   low: "bg-(--sev-low)",
+  info: "bg-(--sev-info)",
   unknown: "bg-(--sev-unknown)",
 };
 
@@ -31,5 +33,6 @@ export const SEVERITY_BG: Record<Severity, string> = {
   high: "bg-(--sev-high)",
   medium: "bg-(--sev-medium)",
   low: "bg-(--sev-low)",
+  info: "bg-(--sev-info)",
   unknown: "bg-(--sev-unknown)",
 };
