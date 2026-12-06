@@ -23,6 +23,12 @@ terraform {
       source  = "cloudflare/cloudflare"
       version = "~> 5.30"
     }
+
+    # The findings store's writer password (findings_store.tf).
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
   }
 
   # State is local for Phase A. An S3 + DynamoDB backend is itself one of the
@@ -30,8 +36,8 @@ terraform {
   # would have to create first, so it lands after the MVP thread closes rather
   # than as a chicken-and-egg detour ahead of the VPC.
   #
-  # The state holds one credential: the tunnel token (cloudflare.tf). The state
-  # file stays on the operator's disk and is gitignored until it moves to an
+  # The state holds two credentials: the tunnel token (cloudflare.tf) and the
+  # findings store's writer password (findings_store.tf). The state file stays on the operator's disk and is gitignored until it moves to an
   # encrypted S3 backend.
   # TODO(phase-b): move state to S3 with DynamoDB locking.
 }

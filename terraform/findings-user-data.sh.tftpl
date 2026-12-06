@@ -1,6 +1,6 @@
 #!/bin/bash
-# Findings box first boot: cloudflared, running the lab's tunnel. Rendered by
-# templatefile() in findings.tf.
+# Findings box first boot: cloudflared, running the lab's tunnel, and Postgres,
+# holding the findings store. Rendered by templatefile() in findings.tf.
 #
 # templatefile() interpolates every dollar-brace, comments included, so the
 # script below never uses that form.
@@ -10,6 +10,13 @@ set -euo pipefail
 REGION="${region}"
 # shellcheck disable=SC2154
 TOKEN_SECRET="${token_secret_arn}"
+# shellcheck disable=SC2154
+DB_SECRET="${db_secret_arn}"
+# shellcheck disable=SC2154
+DATA_VOLUME="${data_volume_id}"
+# Keep in step with PSQL_IMAGE in lab/src/lab/store.py. A new major version
+# cannot open the old one's data directory, so moving to one is a migration.
+POSTGRES_IMAGE=postgres:18.7
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -22,7 +29,7 @@ curl -fsSLo /usr/share/keyrings/cloudflare-main.gpg https://pkg.cloudflare.com/c
 echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
   > /etc/apt/sources.list.d/cloudflared.list
 apt-get update
-apt-get install -y cloudflared
+apt-get install -y cloudflared docker.io
 
 snap install aws-cli --classic
 
@@ -56,11 +63,88 @@ systemctl enable --now cloudflared
 # Up means connected to Cloudflare, not just started. Two minutes is arbitrary;
 # a healthy tunnel registers in seconds.
 deadline=$((SECONDS + 120))
-until journalctl -u cloudflared --no-pager | grep -q "Registered tunnel connection"; do
+# Not a pipe: under pipefail, grep -q exiting at the first match can kill
+# journalctl with SIGPIPE and fail the test on a registered tunnel.
+until grep -q "Registered tunnel connection" <<<"$(journalctl -u cloudflared --no-pager)"; do
   if ((SECONDS >= deadline)); then
     echo "cloudflared did not register a connection; see: journalctl -u cloudflared" >&2
     exit 1
   fi
   sleep 5
 done
-echo "findings box is up; the tunnel is connected"
+# The findings store.
+#
+# Its data lives on its own volume (findings_store.tf), which Terraform
+# attaches only once the instance is running, so wait for it. On a Nitro
+# instance the volume appears as an NVMe device whose by-id name carries the
+# volume ID without its dash. Ten minutes is arbitrary; an attachment takes
+# seconds.
+DATA_DEV="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$(tr -d - <<<"$DATA_VOLUME")"
+deadline=$((SECONDS + 600))
+until [ -e "$DATA_DEV" ]; do
+  if ((SECONDS >= deadline)); then
+    echo "volume $DATA_VOLUME never appeared at $DATA_DEV" >&2
+    exit 1
+  fi
+  sleep 5
+done
+
+# Format only a blank volume. A replaced box finds the last box's filesystem
+# here; formatting it would erase every stored finding.
+if ! blkid "$DATA_DEV" >/dev/null; then
+  mkfs.ext4 -q -L findings-data "$DATA_DEV"
+fi
+install -d -m 755 /srv/findings
+echo "UUID=$(blkid -s UUID -o value "$DATA_DEV") /srv/findings ext4 defaults,nofail 0 2" >> /etc/fstab
+mount /srv/findings
+
+# A certificate of its own, so the upload is encrypted on the VPC. lab does
+# not verify it (sslmode=require), so it need not outlive the box. Postgres
+# refuses a key that others can read, so the key is owned by the image's
+# postgres user (uid 999) and set to mode 600.
+install -d -m 755 /etc/findings-db
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=findings-db" \
+  -keyout /etc/findings-db/server.key -out /etc/findings-db/server.crt 2>/dev/null
+chown 999:999 /etc/findings-db/server.key /etc/findings-db/server.crt
+chmod 600 /etc/findings-db/server.key
+
+# The superuser's password is never stored. The box reaches the superuser over
+# the container's local socket, which the image trusts, so no client needs the
+# password; the image requires one only to create a new data directory.
+docker run -d --name findings-db --restart unless-stopped \
+  -p 5432:5432 \
+  -v /srv/findings/postgres:/var/lib/postgresql \
+  -v /etc/findings-db:/tls:ro \
+  -e POSTGRES_DB=findings \
+  -e POSTGRES_PASSWORD="$(openssl rand -hex 32)" \
+  "$POSTGRES_IMAGE" \
+  -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
+
+# Ready means listening on TCP. While the image initialises a new data
+# directory it runs a server on the socket only, and the database may not
+# exist yet.
+deadline=$((SECONDS + 300))
+until docker exec findings-db pg_isready -q -h 127.0.0.1 -d findings; do
+  if ((SECONDS >= deadline)); then
+    echo "Postgres did not start; see: docker logs findings-db" >&2
+    exit 1
+  fi
+  sleep 3
+done
+
+docker exec -i findings-db psql -U postgres -d findings -v ON_ERROR_STOP=1 -q <<'SQL'
+${schema}
+SQL
+
+# lab_writer's password comes from the secret at every boot, so the secret is
+# the only place it is set. \getenv keeps it off every command line.
+PW=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "$DB_SECRET" \
+  --query SecretString --output text | python3 -c 'import json, sys; print(json.load(sys.stdin)["password"])')
+export PW
+docker exec -i -e PW findings-db psql -U postgres -d findings -v ON_ERROR_STOP=1 -q <<'SQL'
+\getenv pw PW
+ALTER ROLE lab_writer PASSWORD :'pw';
+SQL
+unset PW
+
+echo "findings box is up; the tunnel is connected and the store is ready"
