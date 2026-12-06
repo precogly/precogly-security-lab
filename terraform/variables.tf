@@ -45,16 +45,10 @@ variable "cloudflare_account_id" {
   type        = string
 }
 
-variable "access_emails" {
-  description = "Email addresses Cloudflare Access lets in, each by an emailed one-time PIN. Kept in terraform.tfvars, out of the repository."
-  type        = list(string)
-
-  validation {
-    # An empty include list would make the Access policy match nobody, which
-    # Cloudflare accepts; the failure would show up only at the login page.
-    condition     = length(var.access_emails) > 0
-    error_message = "access_emails needs at least one address, or nobody can log in."
-  }
+variable "access_list" {
+  description = "The Zero Trust email list Cloudflare Access lets in, by name. Its members are edited in the dashboard (Zero Trust, My Team, Lists), so adding a person needs no apply."
+  type        = string
+  default     = "lab-core-team"
 }
 
 variable "operator_ssh_public_key" {

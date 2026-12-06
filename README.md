@@ -22,8 +22,8 @@ Cloudflare tunnel, and `ssh` goes through AWS Session Manager.
 
 **Open Precogly.** Go to <https://precogly.benchshed.com>. Cloudflare emails you a
 one-time code; after that, Precogly's own login page accepts `admin@precogly.dev` /
-`admin123`. Cloudflare lets in only the addresses listed in `access_emails` in the
-lab's Terraform settings.
+`admin123`. Cloudflare lets in only the addresses on the `lab-core-team` list in
+the Cloudflare dashboard.
 
 **Run a scan.** Set up `ssh scanner` and install `lab` on your laptop
 ([`docs/setup.md`](docs/setup.md), sections 3 and 6), then:
