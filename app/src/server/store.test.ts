@@ -19,9 +19,11 @@ import pg from "pg";
 import {
   connect,
   latestRunRequest,
+  listRunRequests,
   listLabJobs,
   listScans,
   requestRun,
+  runEvents,
   runAppFindings,
   runChanges,
   runCodeFindings,
@@ -177,7 +179,7 @@ test("the jobs on offer are lab worker's", { skip }, async () => {
 
 // One test, because each step depends on the queue the step before left.
 test("a request is queued once, wakes the worker, and names known jobs only", { skip }, async () => {
-  assert.equal(await latestRunRequest(db!), null);
+  assert.equal((await latestRunRequest(db!))?.requestedBy, "earlier@example.com");
 
   const listener = new pg.Client();
   await listener.connect();
@@ -195,9 +197,27 @@ test("a request is queued once, wakes the worker, and names known jobs only", { 
     assert.deepEqual(await requestRun(db!, ["trivy-backend"], "other@example.com"), { queued: true });
     assert.deepEqual(await requestRun(db!, ["semgrep", "nmap"], "guest@example.com"), { unknown: ["nmap"] });
     assert.equal((await latestRunRequest(db!))?.id, first.request.id);
+
+    // Newest first; the queued request has no events yet.
+    const listed = await listRunRequests(db!);
+    assert.deepEqual(
+      listed.map((r) => [r.requestedBy, r.status]),
+      [["guest@example.com", "queued"], ["earlier@example.com", "finished"]],
+    );
+    assert.deepEqual(await runEvents(db!, first.request.id), []);
   } finally {
     await listener.end();
   }
+});
+
+test("a request's events come back in file order", { skip }, async () => {
+  const earlier = (await listRunRequests(db!)).find((r) => r.requestedBy === "earlier@example.com")!;
+  const events = await runEvents(db!, earlier.id);
+  assert.deepEqual(
+    events.map((e) => e.seq),
+    [0, 1, 2, 3, 4, 5, 6],
+  );
+  assert.deepEqual(events[3]!.event, { type: "job_finished", job: "semgrep", status: "ok", stored: 32 });
 });
 
 test("each run's new and gone match its tiles", { skip }, async () => {

@@ -157,6 +157,17 @@ ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS title text;
 ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS section text
     CHECK (section IN ('image', 'code', 'app'));
 
+-- A requested run's events, as `lab run --events` wrote them (lab.events), one
+-- row per line of the file: the app shows each job's progress from them. The
+-- worker resends lines it may have sent before a restart, and the key turns
+-- those into no-ops (ON CONFLICT DO NOTHING).
+CREATE TABLE IF NOT EXISTS run_event (
+    request_id bigint NOT NULL REFERENCES run_request (id),
+    seq        integer NOT NULL CHECK (seq >= 0),
+    event      jsonb   NOT NULL CHECK (jsonb_typeof(event) = 'object'),
+    PRIMARY KEY (request_id, seq)
+);
+
 -- The scanner box logs in as lab_writer. It runs untrusted code, so the role
 -- can add rows and do nothing else: no SELECT, UPDATE or DELETE, so a
 -- compromised scanner cannot read or rewrite what earlier runs stored.
@@ -171,6 +182,7 @@ GRANT INSERT ON scan, finding, code_finding, app_finding TO lab_writer;
 GRANT SELECT, UPDATE (status, started_at, finished_at, nonce, run_id, ok, error)
     ON run_request TO lab_writer;
 GRANT INSERT, DELETE ON lab_job TO lab_writer;
+GRANT INSERT ON run_event TO lab_writer;
 
 -- The findings app logs in as lab_reader. It serves anyone Access lets in, so
 -- it can read, and add a run request, and nothing else.
@@ -180,7 +192,7 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END
 $$;
-GRANT SELECT ON scan, finding, code_finding, app_finding, run_request, lab_job
-    TO lab_reader;
+GRANT SELECT ON scan, finding, code_finding, app_finding, run_request, lab_job,
+    run_event TO lab_reader;
 -- The one write: asking for a run. The status columns stay the worker's.
 GRANT INSERT (jobs, requested_by) ON run_request TO lab_reader;

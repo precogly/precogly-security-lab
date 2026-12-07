@@ -14,6 +14,7 @@ import { RequestStatus } from "@/components/RequestStatus";
 import { RunDialog } from "@/components/RunDialog";
 import { RunHeader } from "@/components/RunHeader";
 import { Overview } from "@/components/Overview";
+import { Requests } from "@/components/Requests";
 import { TopBar, type Place, type SectionTab } from "@/components/TopBar";
 import { RunCharts } from "@/components/charts/RunCharts";
 import { getJson } from "@/lib/api";
@@ -119,7 +120,10 @@ export function App() {
   })
     .filter((t) => t.present)
     .map(({ present: _, ...t }) => t);
-  const tabs: SectionTab[] = tools.length > 0 ? [{ id: "overview", label: "Overview" }, ...sectionTabs] : [];
+  const tabs: SectionTab[] = [
+    ...(tools.length > 0 ? [{ id: "overview", label: "Overview" } as const, ...sectionTabs] : []),
+    { id: "requests", label: "Requests" },
+  ];
 
   // A section, tool or run the URL names but the store lacks falls back: to the
   // tool's own section, then the overview; to all its tools; to the tool's
@@ -127,7 +131,7 @@ export function App() {
   const named = tools.find((t) => t.name === view.tool);
   const place: Place | null =
     tabs.find((t) => t.id === view.section)?.id ?? named?.section ?? tabs[0]?.id ?? null;
-  const section: Section | null = place === "overview" ? null : place;
+  const section: Section | null = place === "overview" || place === "requests" ? null : place;
   const inSection = useMemo(() => tools.filter((t) => t.section === section), [tools, section]);
   // A section with one tool is that tool: its picker and charts show at once.
   const tool = (named && named.section === section ? named : undefined) ?? (inSection.length === 1 ? inSection[0] : undefined);
@@ -152,7 +156,11 @@ export function App() {
     setView(next);
   };
 
-  const sectionLabel = place === "overview" ? "Overview" : SECTIONS.find(([id]) => id === section)?.[1];
+  const sectionLabel = tabs.find((t) => t.id === place)?.label;
+  const openRun = (runId: string) => {
+    const scan = scans?.find((s) => s.runId === runId);
+    if (scan) go({ section: null, tool: scan.job, run: runId });
+  };
   useEffect(() => {
     const here = tool ? tool.title : sectionLabel;
     document.title = here ? `${here} · Precogly lab` : "Precogly lab";
@@ -171,10 +179,8 @@ export function App() {
         <RequestStatus
           request={request}
           title={titleOf}
-          onOpenRun={(runId) => {
-            const scan = scans?.find((s) => s.runId === runId);
-            if (scan) go({ section: null, tool: scan.job, run: runId });
-          }}
+          onOpenRun={openRun}
+          onError={onError}
           onDismiss={() => {
             localStorage.setItem(DISMISSED, String(request.id));
             setDismissed(request.id);
@@ -183,7 +189,10 @@ export function App() {
       )}
       {error && <div className="border-b bg-destructive/10 px-8 py-2 font-mono text-xs text-destructive">{error}</div>}
       <main className="mx-auto max-w-[120rem] px-8 py-6">
-        {scans?.length === 0 && <p className="text-sm text-muted-foreground">No runs in the store yet.</p>}
+        {scans?.length === 0 && place !== "requests" && (
+          <p className="text-sm text-muted-foreground">No runs in the store yet.</p>
+        )}
+        {place === "requests" && <Requests latest={request} title={titleOf} onOpenRun={openRun} onError={onError} />}
         {place === "overview" && (
           <>
             <h1 className="text-xl font-semibold">Overview</h1>

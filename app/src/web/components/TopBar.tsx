@@ -6,15 +6,15 @@ import type { Section } from "../../shared/types.ts";
 import { UserMenu } from "@/components/UserMenu";
 import { cn } from "@/lib/utils";
 
-/** The overview, or a section. */
-export type Place = Section | "overview";
+/** The overview, a section, or the list of requested runs. */
+export type Place = Section | "overview" | "requests";
 
 export interface SectionTab {
   id: Place;
   label: string;
   /**
    * Findings across its tools' latest runs: the critical and high, and all of
-   * them. Undefined for the overview, which has every tool.
+   * them. Undefined for the overview and the requests, which are not sections.
    */
   counts?: { urgent: number; total: number };
 }

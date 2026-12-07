@@ -11,6 +11,7 @@ import type {
   RunCodeFindings,
   RunFindings,
   RunChange,
+  RunEvent,
   RunRequest,
   Scan,
 } from "../shared/types.ts";
@@ -312,6 +313,24 @@ export async function latestRunRequest(db: pg.Pool): Promise<RunRequest | null> 
     `SELECT ${RUN_REQUEST} FROM run_request ORDER BY id DESC LIMIT 1`,
   );
   return rows[0] ?? null;
+}
+
+/** The newest requests first, at most `limit` of them. */
+export async function listRunRequests(db: pg.Pool, limit = 100): Promise<RunRequest[]> {
+  const { rows } = await db.query<RunRequest>(
+    `SELECT ${RUN_REQUEST} FROM run_request ORDER BY id DESC LIMIT $1`,
+    [limit],
+  );
+  return rows;
+}
+
+/** A request's events as the worker has copied them so far, in file order. */
+export async function runEvents(db: pg.Pool, requestId: number): Promise<RunEvent[]> {
+  const { rows } = await db.query<RunEvent>(
+    "SELECT seq, event FROM run_event WHERE request_id = $1 ORDER BY seq",
+    [requestId],
+  );
+  return rows;
 }
 
 export type RequestResult =
