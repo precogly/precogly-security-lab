@@ -196,6 +196,29 @@ export interface RunRequest {
 }
 
 /**
+ * A line of a run's events file, as `lab run --events` wrote it (lab/src/lab/events.py).
+ * Only the fields the app reads are named; lab may add others.
+ */
+export interface LabEvent {
+  type: string;
+  at?: string;
+  /** On `run`: the jobs in the order the run takes them. */
+  jobs?: string[];
+  /** On `job_started` and `job_finished`. */
+  job?: string;
+  /** On `job_finished`: ok, failed, timeout, stopped or not_stored. */
+  status?: string;
+  stored?: number | null;
+  error?: string | null;
+}
+
+/** An event of a requested run, numbered by its line in the events file. */
+export interface RunEvent {
+  seq: number;
+  event: LabEvent;
+}
+
+/**
  * One run of a job, compared with the job's run before it. `new` and `gone` are
  * null for a job's first run, which has nothing to compare with.
  */

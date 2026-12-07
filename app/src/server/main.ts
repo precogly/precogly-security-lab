@@ -8,11 +8,13 @@ import {
   connect,
   latestRunRequest,
   listLabJobs,
+  listRunRequests,
   listScans,
   requestRun,
   runAppFindings,
   runChanges,
   runCodeFindings,
+  runEvents,
   runFindings,
 } from "./store.ts";
 import type pg from "pg";
@@ -45,6 +47,14 @@ export function app(verify: Verify, db: pg.Pool, root = "dist/web"): Hono<Env> {
   app.get("/api/jobs", async (c) => c.json(await listLabJobs(db)));
   app.get("/api/jobs/:job/changes", async (c) => c.json(await runChanges(db, c.req.param("job"))));
   app.get("/api/run-requests/latest", async (c) => c.json(await latestRunRequest(db)));
+  app.get("/api/run-requests", async (c) => c.json(await listRunRequests(db)));
+  app.get("/api/run-requests/:id/events", async (c) => {
+    const id = c.req.param("id");
+    // The id goes to the query as a parameter; this only turns a malformed one
+    // into a 404 rather than Postgres's error for an invalid bigint.
+    if (!/^\d{1,15}$/.test(id)) return c.text("Not found\n", 404);
+    return c.json(await runEvents(db, Number(id)));
+  });
   app.post("/api/run-requests", async (c) => {
     // A cross-site form can send only form encodings and text/plain, so
     // requiring JSON means a page elsewhere cannot start a run with the

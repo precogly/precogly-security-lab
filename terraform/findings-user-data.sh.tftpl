@@ -19,8 +19,9 @@ DATA_VOLUME="${data_volume_id}"
 ACCESS_TEAM="${access_team}"
 # shellcheck disable=SC2154
 ACCESS_AUD="${access_aud}"
-# Keep in step with PSQL_IMAGE in lab/src/lab/store.py. A new major version
-# cannot open the old one's data directory, so moving to one is a migration.
+# Keep in step with the test container in the header of
+# app/src/server/store.test.ts. A new major version cannot open the old one's
+# data directory, so moving to one is a migration.
 POSTGRES_IMAGE=postgres:18.7
 
 export DEBIAN_FRONTEND=noninteractive

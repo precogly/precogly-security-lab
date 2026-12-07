@@ -1002,9 +1002,10 @@ River) do.
  browser ──POST /api/run-requests──▶ app ──INSERT + NOTIFY──▶ run_request
                                                                    │
  scanner box: lab worker ◀──LISTEN, then claim (SKIP LOCKED)───────┘
-      │ runs the jobs, then sets status, run_id, error
+      │ runs the jobs; copies each event into run_event as it is written;
+      │ then sets status, run_id, error
       ▼
- scan, finding, code_finding  (as any lab run)
+ scan, finding, code_finding, app_finding  (as any lab run)
 ```
 
 1. **Pull, so the findings box gains no authority over the scanner.** Rejected: SSM
@@ -1037,18 +1038,36 @@ River) do.
    from the token, never from the request body. The POST requires
    `application/json`, which a cross-site form cannot send without a CORS preflight.
 6. **Roles.** `lab_reader` gains INSERT on `run_request`'s `jobs` and `requested_by`
-   only, and SELECT on it and on `lab_job`. `lab_writer` gains SELECT and UPDATE on
-   `run_request`, and INSERT and DELETE on `lab_job`; it still cannot read or change
+   only, and SELECT on it, `lab_job` and `run_event`. `lab_writer` gains SELECT and
+   UPDATE on `run_request`, INSERT and DELETE on `lab_job`, and INSERT on
+   `run_event`; it still cannot read or change
    stored findings. A separate role for each would not narrow anything, because one
    process holds both credentials on each box.
-7. **The app shows the latest request** under the top bar (queued, running with its
-   jobs, finished with a link to the run, or failed with the error) and polls it
-   every five seconds while it is queued or running.
+7. **The latest request is a pill in the top bar,** beside Run: queued, running with
+   how many jobs are done, or how it ended. The app polls it every five seconds
+   while it is queued or running. The pill stays until the result has been seen in
+   the drawer. Clicking it opens a drawer from the right with the run as steps, one
+   per job: waiting, running with its elapsed time, or how it ended, what it stored
+   and how long it took, with the error under a job that failed. Rejected: a strip
+   under the top bar, which pushed every page down for the length of a run.
+8. **Progress is the run's own events, copied into `run_event`.** Each time the
+   worker checks on `lab-run` (every 10 s) it inserts the events file's new lines,
+   keyed by request and line number, with `ON CONFLICT DO NOTHING`. A restarted
+   worker resends the whole file and the store keeps one copy of each line. `DO
+   NOTHING` needs only INSERT, so `lab_writer` stays insert-only on the table. The
+   event is kept as written, in `jsonb`, so a field the events file gains needs no
+   schema change. Rejected: a progress column on `run_request` that the worker
+   overwrites, which is one table fewer but more UPDATE on the role the scanner
+   holds. A run started by hand with `lab run --remote` has no request, so its
+   progress shows only on the laptop that started it.
+9. **A Requests page lists past requests,** newest first: the jobs, who asked, when it
+   started, how long it took and how it ended. A row opens the request in the
+   drawer, and the drawer links to the run.
 
 What it costs:
 
-- The schema change replaces the findings box, which keeps its data volume. The new
-  service replaces the scanner box, which loses its run directories (raw reports,
+- The schema change replaces the findings box, which keeps its data volume, and so
+  did adding `run_event`. The new service replaces the scanner box, which loses its run directories (raw reports,
   already in the store) and its image cache.
 - `lab` gains psycopg, its second dependency. The uploads moved onto it later
   (The findings store, item 5).

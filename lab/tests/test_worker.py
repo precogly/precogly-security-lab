@@ -99,7 +99,10 @@ def conn(
     subprocess.run(
         (
             *("docker", "exec", CONTAINER, "psql", "-U", "postgres", "-d", "findings"),
-            *("-qc", "DELETE FROM run_request; DELETE FROM lab_job"),
+            *(
+                "-qc",
+                "DELETE FROM run_event; DELETE FROM run_request; DELETE FROM lab_job",
+            ),
         ),
         check=True,
     )
@@ -118,6 +121,18 @@ def ask(jobs: list[str], who: str = "guest@example.com") -> int:
         ).fetchone()
     assert row is not None
     return int(row[0])
+
+
+def events_of(request_id: int) -> list[tuple[int, dict[str, Any]]]:
+    """A request's copied events, read as the app reads them: as lab_reader."""
+    assert DSN is not None
+    reader = DSN.replace("lab_writer:writer", "lab_reader:reader")
+    with psycopg.connect(reader) as app:
+        rows = app.execute(
+            "SELECT seq, event FROM run_event WHERE request_id = %s ORDER BY seq",
+            (request_id,),
+        ).fetchall()
+    return [(int(seq), event) for seq, event in rows]
 
 
 def request(conn: psycopg.Connection[Any], request_id: int) -> dict[str, Any]:
@@ -170,6 +185,8 @@ def test_a_request_runs_as_lab_run_and_records_its_run(
     (start,) = [c for c in box.commands if "systemd-run" in c.argv]
     assert start.argv[0] == "sudo", "run on the box itself, not over ssh"
     assert start.argv[-1] == "semgrep"
+    # Written during the run's only sleep, and copied after it ended.
+    assert [e["type"] for _, e in events_of(request_id)] == ["run", "run_finished"]
 
 
 @needs_db
@@ -210,6 +227,36 @@ def test_a_restarted_worker_records_the_run_it_had_started(
     assert resumed == Request(request_id, ("semgrep",), "guest@example.com", box.nonce)
     worker.wait(conn, box, resumed, box.sleep)
     assert request(conn, request_id)["run_id"] == "R2"
+    assert [e["type"] for _, e in events_of(request_id)] == ["run", "run_finished"]
+
+
+@needs_db
+def test_events_are_copied_as_the_run_writes_them(
+    conn: psycopg.Connection[Any], tmp_path: Path
+) -> None:
+    request_id = ask(["semgrep"])
+    claimed = worker.claim(conn)
+    assert claimed is not None
+    events = tmp_path / "events.jsonl"
+
+    # Mid-run: two whole lines, and a third still being written.
+    events.write_text('{"type": "run"}\n{"type": "job_started"}\n{"type": "job_fin')
+    sent = worker.forward(conn, claimed, events, 0)
+    assert sent == 2
+    assert [seq for seq, _ in events_of(request_id)] == [0, 1]
+
+    # The third line finished, and a line cut short by a crash after it.
+    events.write_text(
+        '{"type": "run"}\n{"type": "job_started"}\n{"type": "job_finished"}\n'
+        '{"type": "run_fini\n{"type": "failed"}\n'
+    )
+    sent = worker.forward(conn, claimed, events, sent)
+    assert sent == 5
+    # A restarted worker sends everything again; nothing is copied twice.
+    worker.forward(conn, claimed, events, 0)
+    copied = events_of(request_id)
+    assert [seq for seq, _ in copied] == [0, 1, 2, 4]
+    assert copied[2][1] == {"type": "job_finished"}
 
 
 @needs_db

@@ -12,6 +12,8 @@ INSERT run_request  ---->  status queued   ---->  LISTEN wakes it, or WAKE_SECON
                                            <----  claim: status running, nonce
                                                   sudo systemd-run --unit lab-run
                                                     lab run --events <nonce>.jsonl
+                                           <----  every POLL_SECONDS: new event
+                                                  lines into run_event
                                            <----  lab-run ends: run_id, ok, error
 ```
 
@@ -35,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from lab import remote, store
 from lab.command import CommandError, CommandRunner
@@ -173,16 +176,54 @@ def outcome(events: Path) -> Outcome:
     return Outcome(run_id=run_id, ok=ok, error=error)
 
 
+def forward(
+    conn: psycopg.Connection[Any], request: Request, events: Path, sent: int
+) -> int:
+    """Copy the events file's lines from line `sent` on into `run_event`, for
+    the app to show the run's progress. Returns how many lines are now sent.
+
+    A line is keyed by its number in the file, so resending one is a no-op;
+    a worker that restarts mid-run starts again from 0. A last line without
+    its newline is still being written, and waits for the next call. A line
+    that is not a JSON object, which only a crash mid-write leaves, is passed
+    over and keeps its number.
+    """
+    text = events.read_text() if events.exists() else ""
+    lines = text.split("\n")[:-1]  # the part after the last newline is unfinished
+    rows = []
+    for seq in range(sent, len(lines)):
+        try:
+            item = json.loads(lines[seq])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(item, dict):
+            rows.append((request.id, seq, Jsonb(item)))
+    if rows:
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO run_event (request_id, seq, event) VALUES (%s, %s, %s)"
+                " ON CONFLICT DO NOTHING",
+                rows,
+            )
+    return len(lines)
+
+
 def wait(
     conn: psycopg.Connection[Any],
     runner: CommandRunner,
     request: Request,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Wait until the request's `lab-run` has ended, then record its outcome."""
+    """Wait until the request's `lab-run` has ended, copying its events as it
+    goes, then record its outcome."""
+    events = Path(str(remote.events_file(request.nonce)))
+    sent = 0
     while (unit := remote.unit(runner, here)).active and unit.nonce == request.nonce:
+        sent = forward(conn, request, events, sent)
         sleep(POLL_SECONDS)
-    result = outcome(Path(str(remote.events_file(request.nonce))))
+    # The lines written between the last check and the end.
+    forward(conn, request, events, sent)
+    result = outcome(events)
     finish(conn, request, result)
     print(f"request {request.id}: {result.status} {result.run_id or ''}", flush=True)
 

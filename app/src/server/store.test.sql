@@ -70,8 +70,29 @@ INSERT INTO app_finding (run_id, job, key, rule, title, severity, confidence,
   ('20261205T030000Z-1111111', 'zap-baseline', '10021', '10021', 'X-Content-Type-Options Header Missing',
    'low', 'medium', NULL, '{https://precogly.test/}', '{CWE-693}');
 
--- The jobs lab worker would publish, and an empty queue.
+-- The jobs lab worker would publish, and one finished request with its events:
+-- semgrep stored, zap-baseline failed. Inserted out of order, to check they are
+-- read in file order.
+DELETE FROM run_event;
 DELETE FROM run_request;
+WITH earlier AS (
+  INSERT INTO run_request (jobs, requested_by, requested_at, status, started_at,
+                           finished_at, nonce, run_id, ok)
+  VALUES ('{semgrep,zap-baseline}', 'earlier@example.com', '2026-12-06T21:00:00Z',
+          'finished', '2026-12-06T21:00:05Z', '2026-12-06T21:04:00Z', 'n0',
+          '20261206T210005Z-27d8ae2', false)
+  RETURNING id
+)
+INSERT INTO run_event (request_id, seq, event)
+SELECT id, seq, event::jsonb FROM earlier, (VALUES
+  (3, '{"type": "job_finished", "job": "semgrep", "status": "ok", "stored": 32}'),
+  (0, '{"type": "version", "events": 2}'),
+  (1, '{"type": "run", "run": "20261206T210005Z-27d8ae2", "jobs": ["semgrep", "zap-baseline"]}'),
+  (2, '{"type": "job_started", "job": "semgrep"}'),
+  (4, '{"type": "job_started", "job": "zap-baseline"}'),
+  (5, '{"type": "job_finished", "job": "zap-baseline", "status": "failed", "stored": null}'),
+  (6, '{"type": "run_finished", "ok": false}')
+) AS e (seq, event);
 DELETE FROM lab_job;
 INSERT INTO lab_job (name, stores, title, section) VALUES
   ('semgrep', 'code', 'Source (Semgrep)', 'code'),
