@@ -6,7 +6,7 @@
 // and the back button returns to the previous one.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { SECTIONS, jobLabel, type LabJob, type RunRequest, type Scan, type Section } from "../shared/types.ts";
+import { SECTIONS, SECTION_ABOUT, jobLabel, type LabJob, type RunRequest, type Scan, type Section } from "../shared/types.ts";
 import { AppRun } from "@/components/AppRun";
 import { CodeRun } from "@/components/CodeRun";
 import { PackageRun } from "@/components/PackageRun";
@@ -238,6 +238,7 @@ export function App() {
         {section && (
           <>
             <h1 className="text-xl font-semibold">{sectionLabel}</h1>
+            <p className="mt-1 text-xs text-muted-foreground">{SECTION_ABOUT[section]}</p>
             {inSection.length > 1 && (
               <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Tools">
                 <Chip active={!tool} onClick={() => go({ section, tool: null, run: null })}>

@@ -4,7 +4,7 @@
 name      = "trivy-config"
 title     = "Config"
 tool      = "Trivy"
-section   = "code"
+section   = "iac"
 image     = "aquasec/trivy:0.76.0"
 inputs    = ["precogly-source"]
 command   = ["config", "--quiet", "--format", "json", "--output", "/out/report.json", "/in/precogly-source"]

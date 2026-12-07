@@ -178,14 +178,25 @@ export function jobLabel(job: { title: string; tool: string | null }): string {
 }
 
 /** What a job looks at, which decides where its tab goes. */
-export type Section = "image" | "code" | "app";
+export type Section = "image" | "code" | "iac" | "app";
 
 /** The sections in the order the app shows them, with their labels. */
+// The kinds of scan by their industry names, which a security reader already
+// knows; the line under each says what it means for Precogly.
 export const SECTIONS: [Section, string][] = [
-  ["image", "Images"],
-  ["code", "Code"],
-  ["app", "Running app"],
+  ["image", "SCA"],
+  ["code", "SAST"],
+  ["iac", "IaC"],
+  ["app", "DAST"],
 ];
+
+/** The line under a section's heading. */
+export const SECTION_ABOUT: Record<Section, string> = {
+  image: "Known-vulnerable packages in Precogly's built container images.",
+  code: "Rules matched in Precogly's source, without running it.",
+  iac: "Misconfiguration checks on the files that build Precogly's images.",
+  app: "Scans that attack the deployed Precogly over HTTP and judge its responses.",
+};
 
 /** A run asked for in the app, and how far the scanner box has got with it. */
 export interface RunRequest {

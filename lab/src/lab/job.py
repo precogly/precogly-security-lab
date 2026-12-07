@@ -28,6 +28,8 @@ class Section(StrEnum):
 
     IMAGE = "image"
     CODE = "code"
+    # The files that build and deploy Precogly, checked for misconfiguration.
+    IAC = "iac"
     # The running instance or a stack, over HTTP.
     APP = "app"
 

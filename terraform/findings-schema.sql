@@ -157,8 +157,12 @@ ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS title text;
 -- The scanner that runs the job ("Trivy"), from its definition. Null from a
 -- worker older than the column.
 ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS tool text;
-ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS section text
-    CHECK (section IN ('image', 'code', 'app'));
+ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS section text;
+-- `iac` came after the column; the check is replaced so an existing store
+-- accepts it too.
+ALTER TABLE lab_job DROP CONSTRAINT IF EXISTS lab_job_section_check,
+    ADD CONSTRAINT lab_job_section_check
+    CHECK (section IN ('image', 'code', 'iac', 'app'));
 
 -- A requested run's events, as `lab run --events` wrote them (lab.events), one
 -- row per line of the file: the app shows each job's progress from them. The
