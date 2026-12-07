@@ -410,7 +410,18 @@ What `lab` gives every job container:
      loader, a CLI that depends on matplotlib, or 0.x pydantic bindings with no
      named maintainer, and none of them maps Semgrep's tags and levels, which is
      most of the parser.
-   - Trivy's misconfiguration checks: Trivy's JSON, as for images.
+   - Trivy's misconfiguration checks: Trivy's JSON, as for images. Its SARIF
+     holds the same findings, which would let `lab.tools.sarif` read them, but
+     loses what the app shows. On Precogly `27d8ae2` with Trivy 0.76.0 both
+     formats gave the same 4 failures (2026-12-06), and the SARIF:
+     1. puts the severity only in a rule tag (`HIGH`); its level `error` covers
+        critical and high alike;
+     2. writes `1:1` for a check on the whole file, where the JSON writes no
+        line, so the app would show "line 1";
+     3. folds the message into one text blob with the artifact, severity and
+        link;
+     4. drops the lines that caused the failure and all references but one.
+     Reading it would still take Trivy-specific code for the first two.
    - ZAP: its traditional JSON report.
 8. **A job names its parser** (`findings = "trivy"`). A job without one keeps its
    report in the run's directory until one is written.
