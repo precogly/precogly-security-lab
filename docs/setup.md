@@ -157,8 +157,8 @@ lab run --remote --stop      # stop it; the job running then leaves no report
 
 Reports stay on the box, in `/var/lib/lab/runs/<run-id>/<job>/`. A job whose
 report `lab` can parse also writes its findings to the store, which the findings
-app shows (step 7); as of 2026-12-06 that is `trivy-backend`, `trivy-frontend`, `trivy-config` and
-`semgrep`. Copy a
+app shows (step 7); as of 2026-12-06 that is `trivy-backend`, `trivy-frontend`, `trivy-config`,
+`semgrep` and `zap-baseline`. Copy a
 report off with `scp scanner:/var/lib/lab/runs/<run-id>/<job>/<report> .`.
 
 The run is a systemd unit on the box, so Ctrl-C or a dropped connection stops only

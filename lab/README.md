@@ -11,6 +11,8 @@ lab run <job> --dry-run     read the real address and commit; print every change
 lab run --all --remote      from a laptop: run on the scanner box, and follow it
 lab run --remote --attach   follow the scanner box's run in progress
 lab run --remote --stop     stop it, clean up, and report anything left behind
+lab worker                  on the scanner box: run what the findings app's Run
+                            button asks for (a systemd service there)
 ```
 
 Jobs reach the target at `https://precogly.benchshed.com`, which only the
@@ -39,13 +41,16 @@ timeout   = "30m"                              # optional; default 1h
 # assets  = "harness"                          # lab/src/lab/<name>, mounted at /job
 # secrets = ["anthropic-api-key"]              # from precogly-seclab/jobs/ in Secrets Manager
 # scans_image = "precogly-backend"             # labels image findings with the commit
-# findings = "trivy"                           # parse the report into the findings store
+# findings = "zap"                             # parse the report into the findings store
 ```
 
 The report is SARIF for code findings, Trivy's JSON for image findings (SARIF loses
 which package; CycloneDX loses Trivy's severity), or a tool's own format such as
-ZAP's JSON. Only `trivy` has a parser so far. Check the job loads with
-`lab jobs`, and see exactly what it would run with `lab run <job> --dry-run`.
+ZAP's JSON. `findings` names the parser: `trivy` for image findings,
+`trivy-config` and `semgrep` for code findings, `zap` for findings about the
+running site. A new format needs a reader in `src/lab/tools/`. Check the job
+loads with `lab jobs`, and see exactly what it would run with
+`lab run <job> --dry-run`.
 
 ## How it is built
 
@@ -56,10 +61,18 @@ src/lab/
   target.py      the target definition (targets/pentest.toml)
   container.py   the `docker run` every job gets
   inputs.py      Precogly's source and images, for jobs that scan them
+  dockerfile.py  the base image a Dockerfile builds from, for a finding's origin
   run.py         one run: jobs, report checks, meta.json
   events.py      the events a run writes as it goes, versioned
   remote.py      lab run --remote: the lab-run unit on the box, and following it
   progress.py    drawing a run's events, live on a terminal
+  worker.py      lab worker: runs requested in the findings app, and their events
+  store.py       writing a report's findings to the store, with psycopg's COPY
+  code.py        code findings, from semgrep and trivy-config
+  app_finding.py findings about the running site, from ZAP
+  tools/         each scanner's report reader, and Semgrep's pinned rules
+  jobs/          one TOML file per job
+  stacks/        a throwaway Precogly for one job, on a network with no way out
   command/       every process lab starts, as a READ or a WRITE, and the runners
                  that perform them; --dry-run performs the reads and prints the
                  writes
