@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 from collections.abc import Generator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -262,15 +263,17 @@ def test_events_are_copied_as_the_run_writes_them(
 @needs_db
 def test_publishing_replaces_the_job_list(conn: psycopg.Connection[Any]) -> None:
     worker.publish(conn, {"old": job("old")})
-    worker.publish(conn, JOBS)
+    labelled = replace(JOBS["semgrep"], title="Source", tool="Semgrep")
+    worker.publish(conn, {**JOBS, "semgrep": labelled})
     # The writer may replace the list but not read it; the app reads it.
     assert DSN is not None
     reader = DSN.replace("lab_writer:writer", "lab_reader:reader")
     with psycopg.connect(reader) as app:
         rows = app.execute(
-            "SELECT name, stores, title, section FROM lab_job ORDER BY name"
+            "SELECT name, stores, title, tool, section FROM lab_job ORDER BY name"
         ).fetchall()
+    # A job without a title shows its name; one without a tool has none.
     assert rows == [
-        ("semgrep", "code", "semgrep", "app"),
-        ("zap-baseline", None, "zap-baseline", "app"),
+        ("semgrep", "code", "Source", "Semgrep", "app"),
+        ("zap-baseline", None, "zap-baseline", None, "app"),
     ]

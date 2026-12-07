@@ -32,6 +32,9 @@ reasoning behind it, is in [`docs/design.md`](../docs/design.md#the-scanner-box-
 
 ```toml
 name      = "zap-baseline"                     # must match the file name
+title     = "Site"                             # what it looks at, in the app
+tool      = "ZAP"                              # the scanner, shown beside the title
+section   = "app"                              # the app's tab: image, code or app
 image     = "ghcr.io/zaproxy/zaproxy:2.17.0"   # a pinned tag or digest
 out_mount = "/zap/wrk"                         # optional; default /out
 command   = ["zap-baseline.py", "-t", "{target_url}", "-J", "report.json"]

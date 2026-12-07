@@ -1,6 +1,7 @@
 # ZAP's baseline scan: a spider and passive rules, unauthenticated.
 name      = "zap-baseline"
-title     = "ZAP baseline"
+title     = "Site"
+tool      = "ZAP"
 section   = "app"
 image     = "ghcr.io/zaproxy/zaproxy:2.17.0"
 # zap-baseline.py writes reports only under /zap/wrk.

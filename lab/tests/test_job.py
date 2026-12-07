@@ -10,7 +10,8 @@ from lab.job import Input, JobError, Section, load_job, load_jobs
 
 ZAP = """
 name      = "zap-baseline"
-title     = "ZAP baseline"
+title     = "Site"
+tool      = "ZAP"
 section   = "app"
 image     = "ghcr.io/zaproxy/zaproxy:2.17.0"
 command   = ["zap-baseline.py", "-t", "{target_url}", "-x", "/out/report.xml"]
@@ -36,6 +37,7 @@ def test_loads_a_job_running_in_a_built_image(tmp_path: Path) -> None:
     body = """
 name      = "harness"
 title     = "Harness"
+tool      = "Harness"
 section   = "app"
 image     = "@precogly-backend"
 inputs    = ["precogly-images"]
@@ -170,6 +172,7 @@ def test_scans_image_names_a_built_image_and_needs_its_input(tmp_path: Path) -> 
     trivy = """
 name        = "trivy-backend"
 title       = "Backend image"
+tool        = "Trivy"
 section     = "image"
 image       = "aquasec/trivy:0.76.0"
 inputs      = ["precogly-images"]
@@ -204,10 +207,14 @@ def test_a_parser_name_is_an_unknown_key(tmp_path: Path) -> None:
         load_job(write(tmp_path, ZAP + 'scan_type = "ZAP Scan"\n'))
 
 
-def test_a_job_has_a_title_and_a_known_section(tmp_path: Path) -> None:
-    assert load_job(write(tmp_path, ZAP)).section is Section.APP
-    without = ZAP.replace('title     = "ZAP baseline"\n', "")
+def test_a_job_has_a_title_a_tool_and_a_known_section(tmp_path: Path) -> None:
+    job = load_job(write(tmp_path, ZAP))
+    assert (job.title, job.tool, job.section) == ("Site", "ZAP", Section.APP)
+    without = ZAP.replace('title     = "Site"\n', "")
     with pytest.raises(JobError, match="title"):
+        load_job(write(tmp_path, without))
+    without = ZAP.replace('tool      = "ZAP"\n', "")
+    with pytest.raises(JobError, match="tool"):
         load_job(write(tmp_path, without))
     with pytest.raises(JobError, match="section"):
         load_job(write(tmp_path, ZAP.replace('"app"', '"network"')))

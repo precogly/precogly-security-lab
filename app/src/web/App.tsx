@@ -6,7 +6,7 @@
 // and the back button returns to the previous one.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { SECTIONS, type LabJob, type RunRequest, type Scan, type Section } from "../shared/types.ts";
+import { SECTIONS, jobLabel, type LabJob, type RunRequest, type Scan, type Section } from "../shared/types.ts";
 import { AppRun } from "@/components/AppRun";
 import { CodeRun } from "@/components/CodeRun";
 import { PackageRun } from "@/components/PackageRun";
@@ -95,6 +95,7 @@ export function App() {
       .map((s) => ({
         name: s.job,
         title: defined.get(s.job)?.title ?? s.job,
+        tool: defined.get(s.job)?.tool ?? null,
         section: defined.get(s.job)?.section ?? (s.kind === "package" ? "image" : s.kind),
         latest: s,
       }))
@@ -107,7 +108,10 @@ export function App() {
     return [...tools].sort((a, b) => order.get(a.section)! - order.get(b.section)!);
   }, [tools]);
   const titleOf = useCallback(
-    (name: string) => labJobs.find((j) => j.name === name)?.title ?? name,
+    (name: string) => {
+      const job = labJobs.find((j) => j.name === name);
+      return job ? jobLabel(job) : name;
+    },
     [labJobs],
   );
 
@@ -179,7 +183,7 @@ export function App() {
     if (scan) go({ section: null, tool: scan.job, run: runId });
   };
   useEffect(() => {
-    const here = tool ? tool.title : sectionLabel;
+    const here = tool ? jobLabel(tool) : sectionLabel;
     document.title = here ? `${here} · Precogly lab` : "Precogly lab";
   });
 
@@ -246,7 +250,7 @@ export function App() {
                     active={tool?.name === t.name}
                     onClick={() => go({ section, tool: t.name, run: null })}
                   >
-                    {t.title}
+                    {jobLabel(t)}
                     <Count n={t.latest.findingCount} />
                   </Chip>
                 ))}
@@ -257,7 +261,7 @@ export function App() {
         {tool && current && (
           <div className="mt-5">
             <RunHeader
-              title={tool.title}
+              title={jobLabel(tool)}
               runs={runs}
               current={current}
               onRun={(s) => go({ section, tool: s.job, run: s.runId })}

@@ -1023,11 +1023,15 @@ River) do.
    rather than losing the result. Rejected: polling with the psql container, which
    starts a container for every poll and every status update.
 3. **The jobs on offer come from the worker.** At start it replaces the rows of
-   `lab_job` (name, title, section, and whether it stores code or package findings)
+   `lab_job` (name, title, tool, section, and which kind of findings it stores)
    with its own `lab jobs`, so the list shows what the installed `lab` can run,
-   including jobs that never ran. The titles live in the job's TOML, so a new job
-   brings its label in the change that adds it; rejected: a map of labels in the
-   app, which a new job would leave showing its raw name. The dialog groups jobs as
+   including jobs that never ran. The title says what the job looks at ("Backend
+   image") and the tool which scanner runs ("Trivy"); the app shows them as
+   "Backend image · Trivy". Both live in the job's TOML and both are required, so a
+   new job brings its label in the change that adds it. Rejected: a map of labels
+   in the app, which a new job would leave showing its raw name; and the tool
+   written into the title as "(Trivy)", which two titles left out, and which the
+   app could not filter or group by. The dialog groups jobs as
    the tabs do, and shows when each last ran and how long that took. A request names jobs; the worker refuses one naming a job it does
    not have.
 4. **One request queued at a time,** enforced by a unique index over queued rows: a

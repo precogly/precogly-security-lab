@@ -165,9 +165,16 @@ export interface LabJob {
   name: string;
   /** Null for a job whose report is not stored. */
   stores: Kind | null;
-  /** The job's label, from its definition. */
+  /** What the job looks at ("Backend image"), from its definition. */
   title: string;
+  /** The scanner that runs ("Trivy"); null from a worker older than the field. */
+  tool: string | null;
   section: Section;
+}
+
+/** "Backend image · Trivy": a job's title and the scanner behind it, as text. */
+export function jobLabel(job: { title: string; tool: string | null }): string {
+  return job.tool ? `${job.title} · ${job.tool}` : job.title;
 }
 
 /** What a job looks at, which decides where its tab goes. */

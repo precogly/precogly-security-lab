@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import { Play } from "lucide-react";
-import { SECTIONS, type LabJob, type RunRequest, type Scan } from "../../shared/types.ts";
+import { SECTIONS, jobLabel, type LabJob, type RunRequest, type Scan } from "../../shared/types.ts";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -136,7 +136,7 @@ export function RunDialog({
                         className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent"
                       >
                         <input type="checkbox" checked={checked.has(j.name)} onChange={() => toggle(j.name)} />
-                        <span className="text-sm">{j.title}</span>
+                        <span className="text-sm">{jobLabel(j)}</span>
                         <span className="font-mono text-xs text-muted-foreground">{j.name}</span>
                         <span className="ml-auto text-right text-xs text-muted-foreground">
                           {last ? `${formatTime(last.started)} · ${duration(last)}` : "never stored a run"}

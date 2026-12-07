@@ -154,6 +154,9 @@ ALTER TABLE lab_job DROP CONSTRAINT IF EXISTS lab_job_stores_check,
     CHECK (stores IN ('package', 'code', 'app'));
 -- How the app labels each job and groups its tab, from the job's definition.
 ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS title text;
+-- The scanner that runs the job ("Trivy"), from its definition. Null from a
+-- worker older than the column.
+ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS tool text;
 ALTER TABLE lab_job ADD COLUMN IF NOT EXISTS section text
     CHECK (section IN ('image', 'code', 'app'));
 
