@@ -106,10 +106,16 @@ def publish(conn: psycopg.Connection[Any], jobs: dict[str, Job]) -> None:
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("DELETE FROM lab_job")
         cur.executemany(
-            "INSERT INTO lab_job (name, stores, title, section)"
-            " VALUES (%s, %s, %s, %s)",
+            "INSERT INTO lab_job (name, stores, title, tool, section)"
+            " VALUES (%s, %s, %s, %s, %s)",
             [
-                (job.name, _STORES[job.findings], job.title or job.name, job.section)
+                (
+                    job.name,
+                    _STORES[job.findings],
+                    job.title or job.name,
+                    job.tool or None,
+                    job.section,
+                )
                 for job in jobs.values()
             ],
         )

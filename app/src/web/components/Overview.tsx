@@ -2,7 +2,7 @@
 // severity, and what changed against its previous run. A row opens that tool.
 
 import { useEffect, useState } from "react";
-import { SECTIONS, SEVERITIES, type RunChange, type Scan, type Section, type Severity } from "../../shared/types.ts";
+import { SECTIONS, SEVERITIES, jobLabel, type RunChange, type Scan, type Section, type Severity } from "../../shared/types.ts";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getJson } from "@/lib/api";
 import { formatTime, shortSha } from "@/lib/format";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 export interface OverviewTool {
   name: string;
   title: string;
+  tool: string | null;
   section: Section;
   latest: Scan;
 }
@@ -86,7 +87,7 @@ export function Overview({
                 }}
               >
                 <TableCell>
-                  <div className="text-sm font-medium">{t.title}</div>
+                  <div className="text-sm font-medium">{jobLabel(t)}</div>
                   <div className="font-mono text-xs text-muted-foreground">{t.name}</div>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">{SECTION_LABEL.get(t.section)}</TableCell>

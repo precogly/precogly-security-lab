@@ -100,8 +100,10 @@ not on the Requests tab.
 
 The findings app opens on an Overview: one row per scan with its latest run's
 counts by severity and what is new and gone since its previous run. A row opens
-the scan. The tabs across the top group the scans by what they look at: Images,
-Code and Running app. A tab's badge counts its critical and high findings, or,
+the scan. The tabs across the top group the scans by kind, under their
+industry names: SCA (known-vulnerable packages in the built images), SAST (rules
+matched in the source), IaC (misconfiguration in the files that build the
+images) and DAST (attacks on the deployed site over HTTP). A tab's badge counts its critical and high findings, or,
 when it has none, all of them in grey. Inside a tab, a chip per scan narrows to
 it, and the picker beside its name lists earlier runs. The URL names the tab,
 scan and run, so a link opens the same view. For a run it shows:

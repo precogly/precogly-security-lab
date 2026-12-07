@@ -298,7 +298,7 @@ export async function runChanges(db: pg.Pool, job: string): Promise<RunChange[]>
 }
 
 export async function listLabJobs(db: pg.Pool): Promise<LabJob[]> {
-  const { rows } = await db.query<LabJob>(`SELECT name, stores, coalesce(title, name) AS title, coalesce(section, 'app') AS section
+  const { rows } = await db.query<LabJob>(`SELECT name, stores, coalesce(title, name) AS title, tool, coalesce(section, 'app') AS section
        FROM lab_job ORDER BY name`);
   return rows;
 }

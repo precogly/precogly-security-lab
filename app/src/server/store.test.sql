@@ -94,7 +94,8 @@ SELECT id, seq, event::jsonb FROM earlier, (VALUES
   (6, '{"type": "run_finished", "ok": false}')
 ) AS e (seq, event);
 DELETE FROM lab_job;
-INSERT INTO lab_job (name, stores, title, section) VALUES
-  ('semgrep', 'code', 'Source (Semgrep)', 'code'),
-  ('trivy-backend', 'package', 'Backend image', 'image'),
-  ('zap-baseline', 'app', 'ZAP baseline', 'app');
+-- zap-baseline has no tool, as from a worker older than the column.
+INSERT INTO lab_job (name, stores, title, tool, section) VALUES
+  ('semgrep', 'code', 'Source', 'Semgrep', 'code'),
+  ('trivy-backend', 'package', 'Backend image', 'Trivy', 'image'),
+  ('zap-baseline', 'app', 'Site', NULL, 'app');

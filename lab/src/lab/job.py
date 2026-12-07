@@ -28,6 +28,8 @@ class Section(StrEnum):
 
     IMAGE = "image"
     CODE = "code"
+    # The files that build and deploy Precogly, checked for misconfiguration.
+    IAC = "iac"
     # The running instance or a stack, over HTTP.
     APP = "app"
 
@@ -73,6 +75,7 @@ _FIELDS = frozenset(
     {
         "name",
         "title",
+        "tool",
         "section",
         "image",
         "command",
@@ -88,7 +91,9 @@ _FIELDS = frozenset(
         "findings",
     }
 )
-_REQUIRED = frozenset({"name", "title", "section", "image", "command", "report"})
+_REQUIRED = frozenset(
+    {"name", "title", "tool", "section", "image", "command", "report"}
+)
 
 
 class JobError(ValueError):
@@ -117,8 +122,10 @@ class Job:
     workdir: str | None = None
     # The parser for the findings store; None keeps the report on the box only.
     findings: Findings | None = None
-    # How the findings app labels the job, and which section its tab is in.
+    # How the findings app labels the job: what it looks at ("Backend image"),
+    # the scanner that runs ("Trivy"), and which section its tab is in.
     title: str = ""
+    tool: str = ""
     section: Section = Section.APP
 
     @property
@@ -163,6 +170,7 @@ def _parse(raw: dict[str, Any], stem: str) -> Job:
         raise JobError(f"name {name!r} must match the file name {stem!r}")
 
     title = _string(raw, "title")
+    tool = _string(raw, "tool")
     section = _enum(Section, _string(raw, "section"), "section")
     inputs = frozenset(_enum(Input, v, "input") for v in _strings(raw, "inputs", []))
     image = _string(raw, "image")
@@ -243,6 +251,7 @@ def _parse(raw: dict[str, Any], stem: str) -> Job:
         workdir=workdir,
         findings=findings,
         title=title,
+        tool=tool,
         section=section,
     )
 

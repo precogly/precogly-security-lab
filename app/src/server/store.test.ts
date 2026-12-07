@@ -171,9 +171,9 @@ test("an app run's scan counts its app findings, info among them", { skip }, asy
 
 test("the jobs on offer are lab worker's", { skip }, async () => {
   assert.deepEqual(await listLabJobs(db!), [
-    { name: "semgrep", stores: "code", title: "Source (Semgrep)", section: "code" },
-    { name: "trivy-backend", stores: "package", title: "Backend image", section: "image" },
-    { name: "zap-baseline", stores: "app", title: "ZAP baseline", section: "app" },
+    { name: "semgrep", stores: "code", title: "Source", tool: "Semgrep", section: "code" },
+    { name: "trivy-backend", stores: "package", title: "Backend image", tool: "Trivy", section: "image" },
+    { name: "zap-baseline", stores: "app", title: "Site", tool: null, section: "app" },
   ]);
 });
 

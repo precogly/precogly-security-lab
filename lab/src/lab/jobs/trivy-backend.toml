@@ -3,6 +3,7 @@
 # finding is in, and CycloneDX drops the severity Trivy chose (lab/trivy.py).
 name        = "trivy-backend"
 title       = "Backend image"
+tool        = "Trivy"
 section     = "image"
 image       = "aquasec/trivy:0.76.0"
 inputs      = ["precogly-images"]

@@ -888,14 +888,22 @@ is in `app/`.
    a replaced box redeploys it. The operator runs it through SSM Run Command.
    Rejected: an image in GHCR or ECR, which needs a CI workflow or a push from the
    laptop for a rollback the lab does not need yet.
-6. **What it shows.** The sections are tabs across the top: Images, Code, Running
-   app, and later the agents'. A job's definition names its section. Sections grow
+6. **What it shows.** The sections are tabs across the top, named for the kind of
+   scan: SCA, SAST, IaC and DAST, and later the agents'. A security reader knows
+   those names already; a line under each heading says what it means for
+   Precogly, for anyone else. Each tool keeps its own name beside its title
+   (item 3 of [Starting a run](#starting-a-run)), so a section with several tools
+   still says which one found what. Rejected: names for where a scan points
+   ("Images", "Code", "Running app"), which left ZAP's place unclear. A job's
+   definition names its section. Sections grow
    slowly while tools keep being added, so a tab per tool would not stay usable;
    rejected for that reason: a tab per job, which this app had until 2026-12-06.
    Within a section, a tool's findings take the same shape as its neighbours',
-   because the section groups them by what they look at: Semgrep and Trivy's
-   config checks both report a rule matched at a place in the source; the Trivy
-   image jobs both report a vulnerable package. So a section is one table across
+   because the section groups them by kind: the Trivy image jobs both report a
+   vulnerable package, and a second SAST tool would report a rule matched at a
+   place in the source as Semgrep does. Trivy's config checks have the same shape
+   as Semgrep's findings but get their own IaC section, because they judge how
+   Precogly is built rather than its code. So a section is one table across
    its tools, with a Tool column and a chip per tool carrying its count. Choosing
    one chip narrows the table to that tool, and only then does the run picker
    appear, listing that tool's runs newest first.
@@ -905,7 +913,7 @@ is in `app/`.
    against its previous run. A row opens that tool. Without it, what the other
    sections hold is unknown until each tab is opened. A tab's badge is its
    critical and high count, in red, or its total, muted, when it has neither,
-   so a section with findings never looks empty: Running app's 15 ZAP alerts
+   so a section with findings never looks empty: DAST's 15 ZAP alerts
    on 2026-12-06 had no critical or high, and its tab showed no number.
 
    Runs belong to a tool, so "new" and "gone" are worked out per tool, each run
@@ -1034,11 +1042,15 @@ River) do.
    rather than losing the result. Rejected: polling with the psql container, which
    starts a container for every poll and every status update.
 3. **The jobs on offer come from the worker.** At start it replaces the rows of
-   `lab_job` (name, title, section, and whether it stores code or package findings)
+   `lab_job` (name, title, tool, section, and which kind of findings it stores)
    with its own `lab jobs`, so the list shows what the installed `lab` can run,
-   including jobs that never ran. The titles live in the job's TOML, so a new job
-   brings its label in the change that adds it; rejected: a map of labels in the
-   app, which a new job would leave showing its raw name. The dialog groups jobs as
+   including jobs that never ran. The title says what the job looks at ("Backend
+   image") and the tool which scanner runs ("Trivy"); the app shows them as
+   "Backend image · Trivy". Both live in the job's TOML and both are required, so a
+   new job brings its label in the change that adds it. Rejected: a map of labels
+   in the app, which a new job would leave showing its raw name; and the tool
+   written into the title as "(Trivy)", which two titles left out, and which the
+   app could not filter or group by. The dialog groups jobs as
    the tabs do, and shows when each last ran and how long that took. A request names jobs; the worker refuses one naming a job it does
    not have.
 4. **One request queued at a time,** enforced by a unique index over queued rows: a
