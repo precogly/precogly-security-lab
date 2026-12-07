@@ -1043,11 +1043,13 @@ River) do.
    `run_event`; it still cannot read or change
    stored findings. A separate role for each would not narrow anything, because one
    process holds both credentials on each box.
-7. **The app shows the latest request** under the top bar (queued, running with its
-   jobs, finished with a link to the run, or failed with the error) and polls it
-   every five seconds while it is queued or running. While it runs, the bar lists
-   each job: waiting, running with its elapsed time, or how it ended and what it
-   stored.
+7. **The latest request is a pill in the top bar,** beside Run: queued, running with
+   how many jobs are done, or how it ended. The app polls it every five seconds
+   while it is queued or running. The pill stays until the result has been seen in
+   the drawer. Clicking it opens a drawer from the right with the run as steps, one
+   per job: waiting, running with its elapsed time, or how it ended, what it stored
+   and how long it took, with the error under a job that failed. Rejected: a strip
+   under the top bar, which pushed every page down for the length of a run.
 8. **Progress is the run's own events, copied into `run_event`.** Each time the
    worker checks on `lab-run` (every 10 s) it inserts the events file's new lines,
    keyed by request and line number, with `ON CONFLICT DO NOTHING`. A restarted
@@ -1059,8 +1061,8 @@ River) do.
    holds. A run started by hand with `lab run --remote` has no request, so its
    progress shows only on the laptop that started it.
 9. **A Requests page lists past requests,** newest first: the jobs, who asked, when it
-   started, how long it took and how it ended, with each job's result from its
-   events. A finished request opens its run.
+   started, how long it took and how it ended. A row opens the request in the
+   drawer, and the drawer links to the run.
 
 What it costs:
 
